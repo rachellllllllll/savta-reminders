@@ -11,7 +11,9 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const CHECK_INTERVAL_MS = 15 * 60 * 1000;
-const { DATABASE_URL, APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CRON_SECRET } = process.env;
+const {
+  DATABASE_URL, APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CRON_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+} = process.env;
 
 // with DATABASE_URL the data is in Postgres (e.g. the Neon database of the Vercel project), otherwise in a local file
 const store = DATABASE_URL
@@ -23,7 +25,10 @@ const vapid = VAPID_PUBLIC_KEY || !store.localVapidKeys
 
 let app;
 try {
-  app = createApp({ store, password: APP_PASSWORD, vapid, vapidSubject: VAPID_SUBJECT, cronSecret: CRON_SECRET, publicDir: path.join(ROOT, 'public') });
+  app = createApp({
+    store, password: APP_PASSWORD, vapid, vapidSubject: VAPID_SUBJECT, cronSecret: CRON_SECRET, publicDir: path.join(ROOT, 'public'),
+    googleClientId: GOOGLE_CLIENT_ID, googleClientSecret: GOOGLE_CLIENT_SECRET,
+  });
 } catch (err) {
   console.error(err.message);
   process.exit(1);

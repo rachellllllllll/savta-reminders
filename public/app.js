@@ -67,6 +67,8 @@ const ICONS = {
   info: [circle(12, 12, 10), 'M12 16v-4', 'M12 8h.01'],
   flame: ['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z'],
   sparkles: ['M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z', 'M20 3v4', 'M22 5h-4', 'M4 17v2', 'M5 18H3'],
+  history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
+  undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'],
 };
 const TYPE_ICON = { birthday: 'cake', brit: 'sparkles', tefillin: 'sparkles', anniversary: 'rings', wedding: 'rings', yahrzeit: 'flame', appointment: 'clock' };
 /** Events with a gift and a call to wish mazal tov. */
@@ -104,7 +106,11 @@ async function api(method, url, body) {
     showLogin();
     throw new Error(data.error || 'יש להתחבר');
   }
-  if (!res.ok) throw new Error(data.error || 'משהו השתבש, אפשר לנסות שוב');
+  if (!res.ok) {
+    const error = new Error(data.error || 'משהו השתבש, אפשר לנסות שוב');
+    error.data = data;
+    throw error;
+  }
   return data;
 }
 
@@ -130,15 +136,49 @@ const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'he');
 
 // ---------- login / app shell ----------
 
-function showLogin() {
+const LOGIN_ERRORS = {
+  not_member: (email) => `החשבון ${email || ''} לא רשום בעץ המשפחה. אפשר לבקש ממנהל להוסיף את המייל, או להיכנס עם חשבון אחר.`,
+  cancelled: () => 'הכניסה עם Google בוטלה.',
+  expired: () => 'הכניסה לקחה יותר מדי זמן, אפשר לנסות שוב.',
+  google: () => 'הכניסה עם Google לא הצליחה, אפשר לנסות שוב.',
+};
+
+/** A failed sign-in with Google comes back as ?login_error=...; the message is kept and the address cleaned. */
+function takeLoginError() {
+  const params = new URLSearchParams(location.search);
+  const reason = params.get('login_error');
+  if (!reason) return;
+  history.replaceState(null, '', `/${location.hash}`);
+  state.loginError = (LOGIN_ERRORS[reason] || LOGIN_ERRORS.google)(params.get('email'));
+}
+
+async function showLogin() {
   $('app-view').hidden = true;
   $('login-view').hidden = false;
-  $('password').focus();
+  $('google-error').textContent = state.loginError || '';
+  state.loginError = null;
+  const { google } = await fetch('/api/auth/options').then((res) => res.json()).catch(() => ({}));
+  $('google-panel').hidden = !google;
+  $('password-label').textContent = google ? 'כניסת מנהלים – סיסמה' : 'סיסמה';
+  if (!google) $('password').focus();
+}
+
+/** Who is signed in: only admins change the family settings and download the backup; with Google – personal settings. */
+function showUser() {
+  const { admin, name } = state.meta.user;
+  $('account-label').textContent = name ? `מחובר/ת בתור ${name}${admin ? ' (מנהל/ת)' : ''}` : 'מחובר/ת עם סיסמת המנהלים';
+  $('backup-panel').hidden = !admin;
+  $('history-panel').hidden = !admin;
+  $('settings-panel').hidden = !admin;
+  $('prefs-panel').hidden = !name;
+  $('settings-title').textContent = name ? 'ברירת המחדל של המשפחה' : 'מתי להזכיר';
+  $('settings-family-hint').hidden = !name;
 }
 
 async function showApp() {
   $('login-view').hidden = true;
   $('app-view').hidden = false;
+  showUser();
   initForms();
   const tab = tabFromHash();
   history.replaceState({ tab }, '', `#${tab}`);
@@ -150,7 +190,7 @@ const TAB_LOADERS = {
   upcoming: () => loadUpcoming(),
   calendar: () => loadCalendar(),
   family: () => loadFamily(),
-  settings: () => Promise.all([updatePushStatus(), loadSettings()]),
+  settings: () => Promise.all([updatePushStatus(), loadSettings(), loadPrefs(), loadHistory()]),
 };
 
 const tabFromHash = () => {
@@ -333,6 +373,7 @@ function appointmentCard(ev) {
         editButton(`עריכת ${ev.title}`, () => openAppointmentDialog({ appointment: ev }))),
       el('h3', {}, ev.title),
       el('div', { class: 'meta' },
+        ev.ownerId ? el('span', { class: 'badge' }, icon('lock'), 'פרטי') : null,
         ev.note ? el('span', { class: 'badge' }, ev.note) : null,
         el('span', {}, `${ev.gregorianDate} · ${ev.hebrewDate}`))));
 }
@@ -412,7 +453,7 @@ async function loadCalendar() {
       el('span', { class: 'cal-heb' }, day.gregorian)),
     ...day.holidays.map((h) => el('span', { class: 'cal-holiday' }, h)),
     day.events.length ? el('span', { class: 'cal-events' },
-      ...day.events.map((ev) => el('span', { class: `cal-event ${ev.type}` }, icon(TYPE_ICON[ev.type] || 'cake'), el('span', {}, ev.short)))) : null);
+      ...day.events.map((ev) => el('span', { class: `cal-event ${ev.type}` }, icon(ev.ownerId ? 'lock' : TYPE_ICON[ev.type] || 'cake'), el('span', {}, ev.short)))) : null);
     cells.push(cell);
   }
   $('cal-grid').replaceChildren(...cells);
@@ -552,17 +593,49 @@ async function openNewborn(iso) {
 
 // ---------- appointments ----------
 
-function openAppointmentDialog({ appointment = null, date = '' }) {
+/**
+ * Signed in with Google, an appointment can be private: only its owner and whom they share it with see it.
+ * Someone it was shared with edits the details, not who sees it.
+ */
+async function openAppointmentDialog({ appointment = null, date = '' }) {
+  const me = state.meta.user.id;
+  if (me && !state.family) {
+    try {
+      state.family = await api('GET', '/api/family');
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+  }
+  const mine = !appointment?.ownerId || appointment.ownerId === me;
   state.appointmentId = appointment?.id || null;
+  state.share = { private: Boolean(appointment?.ownerId), ids: [...(appointment?.sharedWith || [])] };
   $('appointment-title').textContent = appointment ? 'עריכת תור / פגישה' : 'תור / פגישה חדשים';
   $('a-title').value = appointment?.title || '';
   $('a-date').value = appointment?.date || date;
   $('a-time').value = appointment?.time || '';
   $('a-note').value = appointment?.note || '';
+  $('a-privacy').hidden = !me || !mine;
+  const owner = !mine && state.family?.people.find((p) => p.id === appointment.ownerId);
+  $('a-owner-note').hidden = mine;
+  $('a-owner-note').textContent = mine ? '' : `פגישה פרטית של ${owner?.displayName || 'מישהו מהמשפחה'}, ששותפה איתך.`;
+  renderShare();
   $('a-delete').hidden = !appointment;
   $('appointment-error').textContent = '';
   $('appointment-dialog').showModal();
   $('a-title').focus();
+}
+
+function renderShare() {
+  const { private: on, ids } = state.share;
+  $('a-private').checked = on;
+  $('a-share-row').hidden = !on;
+  if (!state.family) return;
+  $('a-share-chips').replaceChildren(...personChips(ids, (id) => {
+    state.share.ids = ids.filter((x) => x !== id);
+    renderShare();
+  }));
+  state.shareChoices = personChoices((p) => !p.deceased && p.id !== state.meta.user.id && !ids.includes(p.id));
 }
 
 /** After saving, the calendar shows the appointment's day (also when the date was moved to another month). */
@@ -573,7 +646,10 @@ function showCalendarDay(iso) {
 
 async function submitAppointment(event) {
   event.preventDefault();
-  const body = { title: $('a-title').value, date: $('a-date').value, time: $('a-time').value, note: $('a-note').value };
+  const body = {
+    title: $('a-title').value, date: $('a-date').value, time: $('a-time').value, note: $('a-note').value,
+    private: state.share.private, sharedWith: state.share.private ? state.share.ids : [],
+  };
   const id = state.appointmentId;
   try {
     if (id) await api('PUT', `/api/appointments/${encodeURIComponent(id)}`, body);
@@ -958,7 +1034,7 @@ const comboMatch = (name, text) => comboText(name).includes(comboText(text));
  * A field picked by typing: typing filters the names of choices() (a Map name -> value);
  * pick with a tap/click, or the arrows + Enter. onChange runs after every edit / pick.
  */
-function initCombo(input, list, { choices, empty, onChange = () => {} }) {
+function initCombo(input, list, { choices, empty, onChange = () => {}, onPick = () => {} }) {
   let active = -1;
   const options = () => [...list.querySelectorAll('[role=option]')];
 
@@ -1004,6 +1080,7 @@ function initCombo(input, list, { choices, empty, onChange = () => {} }) {
     input.value = name;
     close();
     onChange();
+    onPick(name);
   }
   input.addEventListener('focus', open);
   input.addEventListener('click', () => { if (list.hidden) open(); });
@@ -1070,6 +1147,10 @@ function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe
   $('p-deceased-row').hidden = !person && (baby || isMe);
   state.forms.death.set(person?.death);
   syncDeathField();
+  $('p-access-row').hidden = !state.meta.user.admin;
+  $('p-email').value = person?.email || '';
+  $('p-admin').checked = Boolean(person?.isAdmin);
+  syncAdminField();
   if (bornOn) state.forms.birth.fromGregorian(bornOn);
   else state.forms.birth.set(person?.birth);
   // a new child's parents are the couple we came from
@@ -1114,6 +1195,12 @@ function syncDeathField() {
   $('p-death-row').hidden = $('p-deceased-row').hidden || !$('p-deceased').checked;
 }
 
+/** Only someone who signs in (has an e-mail) can be an admin. */
+function syncAdminField() {
+  $('p-admin').disabled = !$('p-email').value.trim();
+  if ($('p-admin').disabled) $('p-admin').checked = false;
+}
+
 /** A man keeps one surname; only women get a maiden-name field (and the wedding surname hint). */
 function syncNameFields() {
   const female = $('person-form').querySelector('input[name=gender]:checked')?.value === 'female';
@@ -1142,6 +1229,10 @@ async function submitPerson(event) {
   };
   if (d.spouseOf) body.spouse = { partnerId: d.spouseOf, ...state.forms.personCouple.get() };
   if (d.isMe) body.isMe = true;
+  if (!$('p-access-row').hidden) {
+    body.email = $('p-email').value;
+    body.isAdmin = $('p-admin').checked;
+  }
   try {
     if (!picked) throw new Error('יש לבחור את ההורים מהרשימה (או להשאיר ריק אם הם לא ברשימה)');
     if (d.bornOn && !body.parentIds.length) throw new Error('יש לבחור את ההורים של התינוק/ת');
@@ -1271,6 +1362,7 @@ async function syncExistingSubscription() {
 async function updatePushStatus() {
   const needsHomeScreen = isIos() && !isStandalone();
   $('ios-hint').hidden = !needsHomeScreen;
+  $('desktop-hint').hidden = !pushSupported() || isIos() || /Android|Mobi/.test(navigator.userAgent);
   $('push-enable').hidden = true;
   $('push-test').hidden = true;
   if (!pushSupported()) {
@@ -1324,6 +1416,7 @@ async function testPush() {
 // ---------- settings ----------
 
 async function loadSettings() {
+  if (!state.meta.user.admin) return;
   const s = await api('GET', '/api/settings');
   $('set-gift-days').value = String(s.giftDaysBefore);
   $('set-notify-hour').value = String(s.notifyHour);
@@ -1335,8 +1428,142 @@ async function saveSettings() {
   try {
     await api('PUT', '/api/settings', { giftDaysBefore: Number($('set-gift-days').value), notifyHour: Number($('set-notify-hour').value) });
     $('settings-message').textContent = 'נשמר ✓';
+    await loadPrefs(); // "like the whole family" shows the new values
   } catch (err) {
     $('settings-message').textContent = err.message;
+  }
+}
+
+// ---------- personal settings (signed in with Google) ----------
+
+const PREF_BOXES = {
+  siblings: 'pref-siblings', nephews: 'pref-nephews', inLaws: 'pref-in-laws', everyone: 'pref-everyone',
+  callReminders: 'pref-call', giftReminders: 'pref-gift',
+};
+
+async function loadPrefs() {
+  if (!state.meta.user.name) return;
+  const [prefs, family] = await Promise.all([api('GET', '/api/prefs'), state.family || api('GET', '/api/family')]);
+  state.family = family;
+  state.prefs = prefs;
+  $('prefs-message').textContent = '';
+  renderPrefs();
+}
+
+/** A select of the family-settings options, led by "like the whole family (<its value>)" = null. */
+function fillPrefSelect(target, source, familyValue, value) {
+  const options = [...source.options];
+  const familyLabel = options.find((o) => o.value === String(familyValue))?.textContent || '';
+  target.replaceChildren(el('option', { value: '' }, `כמו בכל המשפחה (${familyLabel})`), ...options.map((o) => el('option', { value: o.value }, o.textContent)));
+  target.value = value === null ? '' : String(value);
+}
+
+/** Chips of the picked people (state.family), each with a button that removes it. */
+function personChips(ids, remove) {
+  const byId = new Map(state.family.people.map((x) => [x.id, x]));
+  return ids.map((id) => byId.get(id)).filter(Boolean).sort(byName).map((x) => el('li', { class: 'chip' }, x.displayName,
+    button('', () => remove(x.id), { cls: 'icon-btn ghost', icon: 'x', aria: `הסרת ${x.displayName}` })));
+}
+
+/** For a combo: the names of the people that pass `filter` -> their ids (the same name twice gets a number). */
+function personChoices(filter) {
+  const choices = new Map();
+  for (const x of state.family.people.filter(filter).sort(byName)) {
+    let label = x.displayName;
+    for (let n = 2; choices.has(label); n++) label = `${x.displayName} (${n})`;
+    choices.set(label, x.id);
+  }
+  return choices;
+}
+
+function renderPrefs() {
+  const p = state.prefs;
+  for (const [key, id] of Object.entries(PREF_BOXES)) $(id).checked = p[key];
+  for (const key of ['siblings', 'nephews', 'inLaws']) $(PREF_BOXES[key]).disabled = p.everyone;
+  $('pref-extra-row').hidden = p.everyone;
+  $('pref-extra-chips').replaceChildren(...personChips(p.extraIds, (id) => setExtra(p.extraIds.filter((x) => x !== id))));
+  // the names that can still be added
+  state.extraChoices = personChoices((y) => y.id !== state.meta.user.id && !p.extraIds.includes(y.id));
+  $('pref-count').textContent = p.everyone ? 'תקבל/י תזכורות על כל המשפחה.' : `תקבל/י תזכורות על ${p.peopleCount} אנשים מהעץ (כולל אותך).`;
+  fillPrefSelect($('pref-gift-days'), $('set-gift-days'), p.family.giftDaysBefore, p.giftDaysBefore);
+  $('pref-gift-days').disabled = !p.giftReminders;
+  fillPrefSelect($('pref-notify-hour'), $('set-notify-hour'), p.family.notifyHour, p.notifyHour);
+}
+
+function setExtra(extraIds) {
+  state.prefs.extraIds = extraIds;
+  return savePrefs();
+}
+
+async function savePrefs() {
+  const numberOrNull = (id) => ($(id).value === '' ? null : Number($(id).value));
+  const body = { extraIds: state.prefs.extraIds, giftDaysBefore: numberOrNull('pref-gift-days'), notifyHour: numberOrNull('pref-notify-hour') };
+  for (const [key, id] of Object.entries(PREF_BOXES)) body[key] = $(id).checked;
+  $('prefs-message').textContent = '';
+  try {
+    state.prefs = await api('PUT', '/api/prefs', body);
+    $('prefs-message').textContent = 'נשמר ✓';
+  } catch (err) {
+    $('prefs-message').textContent = err.message;
+  }
+  renderPrefs();
+}
+
+// ---------- edit history (admins) ----------
+
+const HISTORY_PAGE = 30;
+const HISTORY_VERBS = { added: 'הוספה', removed: 'מחיקה', changed: 'עריכה' };
+const historyTime = (iso) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+async function loadHistory() {
+  if (!state.meta.user.admin) return;
+  state.history = await api('GET', '/api/history');
+  state.historyShown = HISTORY_PAGE;
+  renderHistory();
+}
+
+function renderHistory() {
+  const entries = state.history.slice(0, state.historyShown);
+  $('history-list').replaceChildren(...entries.map(historyItem));
+  if (!entries.length) $('history-list').append(el('li', { class: 'muted' }, 'עדיין אין שינויים.'));
+  $('history-more').hidden = state.history.length <= state.historyShown;
+}
+
+function historyChange(c) {
+  const fields = c.fields.map((f) => el('li', {}, `${f.label}: `, el('span', { class: 'was' }, f.before), ' ← ', el('span', { class: 'now' }, f.after)));
+  return el('li', {}, `${HISTORY_VERBS[c.action]}: ${c.label}`, fields.length ? el('ul', {}, ...fields) : null);
+}
+
+function historyItem(e) {
+  const more = e.changes.length > 1 || e.changes.some((c) => c.fields.length);
+  return el('li', { class: `history-item${e.undone ? ' undone' : ''}` },
+    el('div', { class: 'history-title' }, e.title),
+    el('div', { class: 'muted' }, `${e.by} · ${historyTime(e.at)}`),
+    more ? el('details', {}, el('summary', {}, 'מה השתנה'), el('ul', { class: 'history-changes' }, ...e.changes.map(historyChange))) : null,
+    e.undone
+      ? el('div', { class: 'muted' }, `בוטל ע״י ${e.undone.by} · ${historyTime(e.undone.at)}`)
+      : !e.undoable
+        ? el('div', { class: 'muted' }, 'שינוי של פגישה פרטית אי אפשר לבטל מכאן')
+        : button(e.undoOf ? 'החזרת השינוי שבוטל' : 'ביטול השינוי', () => undoHistory(e), { cls: 'ghost', icon: 'undo' }));
+}
+
+/** Undo an edit; when something in it was changed again since, the admin first sees who changed what. */
+async function undoHistory(e, force = false) {
+  if (!force && !confirm(`לבטל את השינוי "${e.title}"?`)) return;
+  $('history-message').textContent = '';
+  try {
+    await api('POST', `/api/history/${encodeURIComponent(e.id)}/undo`, { force });
+    $('history-message').textContent = 'השינוי בוטל ✓';
+    await Promise.all([loadHistory(), loadSettings()]);
+  } catch (err) {
+    const conflicts = !force && err.data?.conflicts;
+    if (!conflicts) {
+      $('history-message').textContent = err.message;
+      return;
+    }
+    const lines = conflicts.map((c) => `• ${c.label}${c.by ? ` – ${c.by}, ${historyTime(c.at)}` : ''}`);
+    const question = `מאז השינוי הזה שונו שוב:\n${lines.join('\n')}\n\nהביטול ידרוס את השינויים המאוחרים יותר. להמשיך?`;
+    if (confirm(question)) await undoHistory(e, true);
   }
 }
 
@@ -1393,12 +1620,26 @@ function bindEvents() {
   addEventListener('scroll', () => closeDayMenu(), { capture: true, passive: true });
   addEventListener('resize', () => closeDayMenu());
   $('p-deceased').addEventListener('change', syncDeathField);
+  $('p-email').addEventListener('input', syncAdminField);
   $('p-delete').addEventListener('click', deletePersonFromDialog);
   $('p-pick-existing').addEventListener('click', pickExistingSpouse);
   $('couple-form').addEventListener('submit', submitCouple);
   $('c-delete').addEventListener('click', deleteCoupleFromDialog);
   $('appointment-form').addEventListener('submit', submitAppointment);
   $('a-delete').addEventListener('click', deleteAppointmentFromDialog);
+  $('a-private').addEventListener('change', () => {
+    state.share.private = $('a-private').checked;
+    renderShare();
+  });
+  initCombo($('a-share'), $('a-share-list'), {
+    choices: () => state.shareChoices || new Map(),
+    empty: 'אין מי שמתאים ברשימה',
+    onPick: (name) => {
+      $('a-share').value = '';
+      state.share.ids = [...state.share.ids, state.shareChoices.get(name)];
+      renderShare();
+    },
+  });
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
   $('push-enable').addEventListener('click', enablePush);
   $('push-banner-btn').addEventListener('click', () => switchTab('settings'));
@@ -1407,7 +1648,20 @@ function bindEvents() {
   $('cal-add-appt').addEventListener('click', addAppointmentFromCalendar);
   $('set-gift-days').addEventListener('change', saveSettings);
   $('set-notify-hour').addEventListener('change', saveSettings);
+  for (const id of [...Object.values(PREF_BOXES), 'pref-gift-days', 'pref-notify-hour']) $(id).addEventListener('change', savePrefs);
+  initCombo($('pref-extra'), $('pref-extra-list'), {
+    choices: () => state.extraChoices || new Map(),
+    empty: 'אין מי שמתאים ברשימה',
+    onPick: (name) => {
+      $('pref-extra').value = '';
+      setExtra([...state.prefs.extraIds, state.extraChoices.get(name)]);
+    },
+  });
   $('push-test').addEventListener('click', testPush);
+  $('history-more').addEventListener('click', () => {
+    state.historyShown += HISTORY_PAGE;
+    renderHistory();
+  });
   $('logout-btn').addEventListener('click', async () => {
     await api('POST', '/api/logout').catch(() => {});
     showLogin();
@@ -1423,6 +1677,7 @@ async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch((err) => console.warn(err));
   document.querySelectorAll('[data-icon]').forEach((slot) => slot.append(icon(slot.dataset.icon)));
   bindEvents();
+  takeLoginError();
   try {
     state.meta = await api('GET', '/api/meta');
   } catch {

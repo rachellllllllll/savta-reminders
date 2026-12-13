@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { HDate, months } from '@hebcal/core';
 import {
   addPerson, updatePerson, deletePerson, syncCouples, computeRelations, upcomingEvents, familyView, calendarMonth, ValidationError,
-  addAppointment, updateAppointment, deleteAppointment, addCouple, updateCouple,
+  addAppointment, updateAppointment, deleteAppointment, addCouple, updateCouple, emailKey, memberByEmail, setPersonAccess,
 } from '../lib/family.js';
 
 const CURRENT = 5787;
@@ -330,4 +330,31 @@ test('appointments: validation, upcoming order by hour, calendar day, update and
   assert.equal(db.checks[late], undefined, 'a moved appointment is reminded again');
   deleteAppointment(db, late);
   assert.equal(db.appointments.length, 2);
+});
+
+test('access: e-mail and admin per person, kept when the person is edited, one person per address', () => {
+  const { db, savta, david, noa } = buildFamily();
+  setPersonAccess(db, savta, { email: ' Sara.Levi@Gmail.com ', isAdmin: true });
+  setPersonAccess(db, noa, { email: 'noa@example.org', isAdmin: false });
+  const person = (id) => db.people.find((p) => p.id === id);
+  assert.equal(person(savta).email, 'sara.levi@gmail.com');
+  assert.equal(person(savta).isAdmin, true);
+  assert.equal(person(noa).isAdmin, undefined);
+  // Gmail ignores dots, case and a "+..." suffix
+  assert.equal(emailKey('S.ara.Levi+family@googlemail.com'), 'saralevi@gmail.com');
+  assert.equal(emailKey('No.a@Example.org'), 'no.a@example.org');
+  assert.equal(memberByEmail(db, 'saralevi@gmail.com').id, savta);
+  assert.equal(memberByEmail(db, 'nobody@gmail.com'), undefined);
+  assert.equal(memberByEmail(db, ''), undefined);
+  assert.throws(() => setPersonAccess(db, david, { email: 'sara.levi@gmail.com' }), /כבר רשומה אצל/);
+  assert.throws(() => setPersonAccess(db, david, { email: 'not-an-email' }), ValidationError);
+  // a regular edit (which has no access fields) keeps them, and adding a person ignores them
+  updatePerson(db, savta, { firstName: 'שרה', lastName: 'לוי', gender: 'female' }, CURRENT);
+  assert.equal(person(savta).email, 'sara.levi@gmail.com');
+  addPerson(db, { firstName: 'ג', gender: 'male', email: 'x@gmail.com' }, CURRENT);
+  assert.equal(memberByEmail(db, 'x@gmail.com'), undefined);
+  // no e-mail: no access, and no admin either
+  setPersonAccess(db, savta, { email: '', isAdmin: true });
+  assert.equal(person(savta).email, undefined);
+  assert.equal(person(savta).isAdmin, undefined);
 });

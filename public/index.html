@@ -17,8 +17,13 @@
     <span class="logo big" data-icon="heart"></span>
     <h1>ימי הולדת במשפחה</h1>
     <p class="muted">תזכורות לימי הולדת וימי נישואין לפי התאריך העברי</p>
+    <div id="google-panel" class="panel" hidden>
+      <a class="button primary wide" href="/api/auth/google"><span class="i" data-icon="user"></span>כניסה עם חשבון Google</a>
+      <p class="muted">למי שהמייל שלו נוסף לעץ המשפחה</p>
+    </div>
+    <p class="error" id="google-error" role="alert"></p>
     <form id="login-form" class="panel">
-      <label for="password">סיסמה</label>
+      <label for="password" id="password-label">סיסמה</label>
       <input id="password" type="password" autocomplete="current-password" required>
       <button type="submit" class="primary wide"><span class="i" data-icon="lock"></span>כניסה</button>
       <p class="error" id="login-error" role="alert"></p>
@@ -128,14 +133,55 @@
             כדי לקבל התראות באייפון: פותחים את האתר ב-Safari, לוחצים על כפתור השיתוף (ריבוע עם חץ למעלה),
             בוחרים "הוספה למסך הבית", ואז פותחים את האפליקציה מהאייקון החדש וחוזרים למסך הזה.
           </p>
+          <div id="desktop-hint" class="banner" hidden>
+            <div>
+              במחשב ההתראות מגיעות רק כשהדפדפן פועל. כדי שיגיעו גם אחרי שסוגרים את כל החלונות שלו, צריך לאפשר לו להמשיך לרוץ ברקע:
+              <ul>
+                <li>ב-Chrome: מקלידים בשורת הכתובת <span dir="ltr">chrome://settings/system</span> ומפעילים את האפשרות להמשיך להפעיל אפליקציות ברקע כש-Chrome סגור.</li>
+                <li>ב-Edge: מקלידים בשורת הכתובת <span dir="ltr">edge://settings/system</span> ומפעילים את האפשרות להמשיך להפעיל הרחבות ואפליקציות ברקע כש-Edge סגור.</li>
+                <li>ב-Windows: בהגדרות ← מערכת ← התראות, מוודאים שההתראות של הדפדפן מופעלות ושמצב "נא לא להפריע" כבוי.</li>
+              </ul>
+            </div>
+          </div>
           <div class="form-buttons">
             <button type="button" id="push-enable" class="primary" hidden><span class="i" data-icon="bell"></span>הפעלת התראות במכשיר הזה</button>
             <button type="button" id="push-test" hidden><span class="i" data-icon="send"></span>שליחת התראת בדיקה</button>
           </div>
           <p id="push-message" role="status"></p>
         </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-icon" data-icon="sliders"></span><h2>מתי להזכיר</h2></div>
+        <div class="panel" id="prefs-panel" hidden>
+          <div class="panel-head"><span class="panel-icon" data-icon="users"></span><h2>התזכורות שלי</h2></div>
+          <fieldset>
+            <legend>על מי להזכיר לי</legend>
+            <p class="muted">תמיד: אני, בן או בת הזוג, ההורים והסבים, הילדים והנכדים ובני הזוג שלהם. תורים ופגישות – של כל המשפחה, והפרטיים שלי וששותפו איתי.</p>
+            <label class="inline block"><input type="checkbox" id="pref-siblings"> האחים והאחיות, ובני הזוג שלהם</label>
+            <label class="inline block"><input type="checkbox" id="pref-nephews"> האחיינים והאחייניות, ובני הזוג והילדים שלהם</label>
+            <label class="inline block"><input type="checkbox" id="pref-in-laws"> המשפחה של בן או בת הזוג: ההורים, האחים והאחיות</label>
+            <label class="inline block"><input type="checkbox" id="pref-everyone"> כל המשפחה</label>
+          </fieldset>
+          <div id="pref-extra-row">
+            <label for="pref-extra">ועוד אנשים מהעץ</label>
+            <ul id="pref-extra-chips" class="chips"></ul>
+            <div class="combo">
+              <input id="pref-extra" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pref-extra-list" maxlength="80" autocomplete="off" placeholder="להקליד שם כדי להוסיף">
+              <ul id="pref-extra-list" class="combo-list" role="listbox" aria-label="ועוד אנשים מהעץ" hidden></ul>
+            </div>
+          </div>
+          <p id="pref-count" class="muted"></p>
+          <fieldset>
+            <legend>אילו תזכורות לקבל על יום הולדת, יום נישואין ושמחות</legend>
+            <label class="inline block"><input type="checkbox" id="pref-call"> להתקשר לאחל מזל טוב (ביום עצמו, או לפני שבת וחג)</label>
+            <label class="inline block"><input type="checkbox" id="pref-gift"> לקנות מתנה</label>
+          </fieldset>
+          <label for="pref-gift-days">כמה זמן לפני יום הולדת או יום נישואין להזכיר לי לקנות מתנה</label>
+          <select id="pref-gift-days"></select>
+          <label for="pref-notify-hour">באיזו שעה לשלוח לי את ההתראות</label>
+          <select id="pref-notify-hour"></select>
+          <p id="prefs-message" role="status"></p>
+        </div>
+        <div class="panel" id="settings-panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="sliders"></span><h2 id="settings-title">מתי להזכיר</h2></div>
+          <p id="settings-family-hint" class="muted" hidden>לכל מי שלא בחר שעה או מועד משלו, ולמכשירים שנכנסו עם סיסמת המנהלים.</p>
           <label for="set-gift-days">כמה זמן לפני יום הולדת או יום נישואין להזכיר לקנות מתנה</label>
           <select id="set-gift-days">
             <option value="1">יום אחד לפני</option>
@@ -168,13 +214,21 @@
           <p class="muted">בערב שבת וחג ההתראות נשלחות עד הצהריים, ובשבת וחג לא נשלחות.</p>
           <p id="settings-message" role="status"></p>
         </div>
-        <div class="panel">
+        <div class="panel" id="backup-panel">
           <div class="panel-head"><span class="panel-icon" data-icon="download"></span><h2>גיבוי</h2></div>
           <p>השרת שומר בעצמו עותק של הנתונים כל יום, מ-14 הימים האחרונים. אפשר גם להוריד עותק למכשיר הזה.</p>
           <a class="button" href="/api/backup" download><span class="i" data-icon="download"></span>הורדת גיבוי של הנתונים</a>
         </div>
+        <div class="panel" id="history-panel" hidden>
+          <div class="panel-head"><span class="panel-icon" data-icon="history"></span><h2>היסטוריית שינויים</h2></div>
+          <p class="muted">מי שינה מה ומתי, ב-500 השינויים האחרונים (עד שנה אחורה). רק מנהלים רואים את זה.</p>
+          <p id="history-message" role="status"></p>
+          <ul id="history-list" class="history-list"></ul>
+          <button type="button" id="history-more" class="wide dashed" hidden>הצגת שינויים קודמים</button>
+        </div>
         <div class="panel">
-          <div class="panel-head"><span class="panel-icon" data-icon="logOut"></span><h2>יציאה</h2></div>
+          <div class="panel-head"><span class="panel-icon" data-icon="logOut"></span><h2>החשבון</h2></div>
+          <p id="account-label"></p>
           <button type="button" id="logout-btn"><span class="i" data-icon="logOut"></span>התנתקות</button>
         </div>
       </section>
@@ -241,6 +295,12 @@
           <legend>תאריך פטירה עברי – ליום השנה (לא חובה)</legend>
           <div id="p-death"></div>
         </fieldset>
+        <fieldset id="p-access-row">
+          <legend>כניסה לאתר (רק מנהלים רואים את זה)</legend>
+          <label for="p-email">כתובת Gmail – כדי להיכנס עם חשבון Google (לא חובה)</label>
+          <input id="p-email" type="email" maxlength="254" dir="ltr" autocomplete="off" placeholder="name@gmail.com">
+          <label class="inline"><input type="checkbox" id="p-admin"> מנהל/ת – נותן/ת גישה לאחרים ומשנה הגדרות</label>
+        </fieldset>
         <p class="error" id="person-error" role="alert"></p>
         </div>
         <div class="dialog-foot">
@@ -293,6 +353,20 @@
         </div>
         <label for="a-note">איפה / הערה (לא חובה)</label>
         <input id="a-note" maxlength="80" autocomplete="off" placeholder="למשל: קופת חולים, להביא הפניה">
+        <fieldset id="a-privacy" hidden>
+          <legend>מי רואה את זה</legend>
+          <label class="inline block"><input type="checkbox" id="a-private"> פרטי – רק אני ומי שאבחר (בלי זה כל המשפחה רואה ומקבלת תזכורת)</label>
+          <div id="a-share-row" hidden>
+            <label for="a-share">לשתף עם</label>
+            <ul id="a-share-chips" class="chips"></ul>
+            <div class="combo">
+              <input id="a-share" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="a-share-list" maxlength="80" autocomplete="off" placeholder="להקליד שם כדי להוסיף">
+              <ul id="a-share-list" class="combo-list" role="listbox" aria-label="לשתף עם" hidden></ul>
+            </div>
+            <p class="muted">מי שנכנס לאתר עם חשבון Google יראה את זה ויקבל תזכורת. המנהלים לא רואים את הפרטים.</p>
+          </div>
+        </fieldset>
+        <p id="a-owner-note" class="muted" hidden></p>
         <p class="muted">תזכורת תקפוץ יום לפני, ושוב בבוקר של אותו יום.</p>
         <p class="error" id="appointment-error" role="alert"></p>
         </div>

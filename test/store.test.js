@@ -75,8 +75,10 @@ async function checkStoreContract(store) {
   assert.deepEqual(Object.keys((await store.loadAccount(ACCOUNT_ID)).data).sort(), Object.keys(emptyFamily()).sort());
 
   await store.createSession('live', ACCOUNT_ID, Date.now() + 60_000);
+  await store.createSession('google', ACCOUNT_ID, Date.now() + 60_000, 'noa@gmail.com');
   await store.createSession('old', ACCOUNT_ID, Date.now() - 1);
-  assert.equal(await store.findSession('live'), ACCOUNT_ID);
+  assert.deepEqual(await store.findSession('live'), { accountId: ACCOUNT_ID, login: null });
+  assert.deepEqual(await store.findSession('google'), { accountId: ACCOUNT_ID, login: 'noa@gmail.com' });
   assert.equal(await store.findSession('old'), null);
   assert.equal(await store.findSession('nope'), null);
   await store.deleteSession('live');
@@ -85,12 +87,28 @@ async function checkStoreContract(store) {
   assert.equal(await store.countLoginAttempt('1.2.3.4'), 1);
   assert.equal(await store.countLoginAttempt('1.2.3.4'), 2);
   assert.equal(await store.countLoginAttempt('5.6.7.8'), 1);
+
+  // the edit history (the store is opened with historyLimit: 2): newest first, too old or too many are dropped
+  const entry = (id, at = new Date().toISOString()) => ({ id, at, by: 'x', title: id, undoOf: null, changes: [{ kind: 'people', id: 'p' }] });
+  await store.addHistory(ACCOUNT_ID, entry('old', '2000-01-01T00:00:00.000Z'));
+  await store.addHistory(ACCOUNT_ID, entry('h1'));
+  assert.deepEqual((await store.listHistory(ACCOUNT_ID)).map((e) => e.id), ['h1']);
+  await store.addHistory(ACCOUNT_ID, entry('h2'));
+  const h3 = entry('h3');
+  await store.addHistory(ACCOUNT_ID, h3);
+  assert.deepEqual((await store.listHistory(ACCOUNT_ID)).map((e) => e.id), ['h3', 'h2']);
+  assert.deepEqual(await store.getHistory(ACCOUNT_ID, 'h3'), h3);
+  assert.equal(await store.getHistory(ACCOUNT_ID, 'h1'), null);
 }
 
 test('file store: versions, sessions and login attempts', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
   try {
-    await checkStoreContract(openFileStore(path.join(dir, 'db.json')));
+    await checkStoreContract(openFileStore(path.join(dir, 'db.json'), { historyLimit: 2 }));
+    // a session saved before sign-in with Google (just its expiry time) is the admin password's
+    const file = path.join(dir, 'old.json');
+    fs.writeFileSync(file, JSON.stringify({ sessions: { s: Date.now() + 60_000 } }));
+    assert.deepEqual(await openFileStore(file).findSession('s'), { accountId: ACCOUNT_ID, login: null });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -101,7 +119,7 @@ test('Postgres store: versions, sessions and login attempts (PGlite)', async () 
   // like pg: without params, several statements in one call
   const query = (text, params) => (params ? db.query(text, params) : db.exec(text).then((results) => results.at(-1)));
   try {
-    await checkStoreContract(createPgStore(query));
+    await checkStoreContract(createPgStore(query, { historyLimit: 2 }));
     // an account that was never saved can be saved the first time only once
     const store = createPgStore(query);
     await store.saveAccount('other', emptyFamily(), 0);
