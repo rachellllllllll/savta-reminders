@@ -1,0 +1,1434 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  meta: null,
+  tab: 'upcoming',
+  family: null,
+  openNodes: new Set(),
+  cal: null,
+  dialog: null,
+  coupleDialog: null,
+  appointmentId: null,
+  forms: null,
+};
+
+/** Builds DOM nodes; children strings become text nodes (never parsed as HTML). */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key === 'checked' || key === 'value') node[key] = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+
+// ---------- icons (24x24 stroke icons; most paths from Lucide, ISC license) ----------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const circle = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const CAL = ['M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M16 2v4', 'M8 2v4', 'M3 10h18'];
+const ICONS = {
+  bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
+  calendar: CAL,
+  calendarCheck: [...CAL, 'm9 16 2 2 4-4'],
+  calendarPlus: [...CAL, 'M12 14v4', 'M10 16h4'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', circle(9, 7, 4), 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  user: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', circle(12, 7, 4)],
+  userPlus: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', circle(9, 7, 4), 'M19 8v6', 'M22 11h-6'],
+  sliders: ['M21 4h-7', 'M10 4H3', 'M21 12h-9', 'M8 12H3', 'M21 20h-5', 'M12 20H3', 'M14 2v4', 'M8 10v4', 'M16 18v4'],
+  gift: ['M4 8h16a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z', 'M12 8v13', 'M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7', 'M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5'],
+  phone: ['M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z'],
+  check: ['M20 6 9 17l-5-5'],
+  pencil: ['M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z', 'm15 5 4 4'],
+  heart: ['M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'],
+  // engagement ring: a diamond on top of the band
+  rings: [circle(12, 15.5, 6.5), 'M9.5 2h5L16 5l-4 4-4-4z', 'M8 5h8'],
+  cake: ['M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8', 'M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1', 'M2 21h20', 'M7 8v3', 'M12 8v3', 'M17 8v3', 'M7 4h.01', 'M12 4h.01', 'M17 4h.01'],
+  baby: ['M9 12h.01', 'M15 12h.01', 'M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5', 'M19 6.3a9 9 0 0 1 1.8 3.9 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1'],
+  download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
+  printer: ['M6 9V2h12v7', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2', 'M6 14h12v8H6z'],
+  chevronRight: ['m9 18 6-6-6-6'],
+  chevronLeft: ['m15 18-6-6 6-6'],
+  chevronDown: ['m6 9 6 6 6-6'],
+  search: [circle(11, 11, 8), 'm21 21-4.3-4.3'],
+  x: ['M18 6 6 18', 'm6 6 12 12'],
+  trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'],
+  logOut: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'm16 17 5-5-5-5', 'M21 12H9'],
+  sun: [circle(12, 12, 4), 'M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'],
+  clock: [circle(12, 12, 10), 'M12 6v6l4 2'],
+  lock: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+  send: ['m22 2-7 20-4-9-9-4Z', 'M22 2 11 13'],
+  info: [circle(12, 12, 10), 'M12 16v-4', 'M12 8h.01'],
+  flame: ['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z'],
+  sparkles: ['M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z', 'M20 3v4', 'M22 5h-4', 'M4 17v2', 'M5 18H3'],
+};
+const TYPE_ICON = { birthday: 'cake', brit: 'sparkles', tefillin: 'sparkles', anniversary: 'rings', wedding: 'rings', yahrzeit: 'flame', appointment: 'clock' };
+/** Events with a gift and a call to wish mazal tov. */
+const CELEBRATIONS = new Set(['birthday', 'brit', 'tefillin', 'anniversary', 'wedding']);
+
+function icon(name, cls = 'icon') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  const attrs = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', class: cls };
+  for (const [key, value] of Object.entries(attrs)) svg.setAttribute(key, value);
+  for (const d of ICONS[name] || []) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function avatar(p) {
+  const tone = p.deceased ? 'gray' : p.gender === 'male' ? 'blue' : 'rose';
+  return el('span', { class: `avatar ${tone}`, 'aria-hidden': 'true' }, (p.firstName || '?').charAt(0));
+}
+
+const infoRow = (iconName, ...content) => el('div', { class: 'info-row' }, icon(iconName), el('span', {}, ...content));
+const telHref = (phone) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== '/api/login') {
+    showLogin();
+    throw new Error(data.error || 'יש להתחבר');
+  }
+  if (!res.ok) throw new Error(data.error || 'משהו השתבש, אפשר לנסות שוב');
+  return data;
+}
+
+function whenText(days) {
+  if (days === 0) return 'היום!';
+  if (days === 1) return 'מחר';
+  if (days === 2) return 'מחרתיים';
+  if (days === 7) return 'בעוד שבוע';
+  if (days === -1) return 'אתמול';
+  if (days < 0) return `לפני ${-days} ימים`;
+  // far away dates read better in months than in hundreds of days
+  if (days >= 330) return 'בעוד כשנה';
+  if (days >= 50) {
+    const monthsAway = Math.round(days / 30.4);
+    return monthsAway === 2 ? 'בעוד כחודשיים' : `בעוד כ־${monthsAway} חודשים`;
+  }
+  return `בעוד ${days} ימים`;
+}
+
+const button = (label, onclick, { cls, icon: iconName, aria } = {}) =>
+  el('button', { type: 'button', class: cls, 'aria-label': aria, onclick }, iconName ? icon(iconName) : null, label);
+const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'he');
+
+// ---------- login / app shell ----------
+
+function showLogin() {
+  $('app-view').hidden = true;
+  $('login-view').hidden = false;
+  $('password').focus();
+}
+
+async function showApp() {
+  $('login-view').hidden = true;
+  $('app-view').hidden = false;
+  initForms();
+  const tab = tabFromHash();
+  history.replaceState({ tab }, '', `#${tab}`);
+  switchTab(tab, { push: false });
+  syncExistingSubscription();
+}
+
+const TAB_LOADERS = {
+  upcoming: () => loadUpcoming(),
+  calendar: () => loadCalendar(),
+  family: () => loadFamily(),
+  settings: () => Promise.all([updatePushStatus(), loadSettings()]),
+};
+
+const tabFromHash = () => {
+  const tab = location.hash.slice(1);
+  return Object.hasOwn(TAB_LOADERS, tab) ? tab : 'upcoming';
+};
+
+/** Where the calendar stands, kept in the history so "back" returns to the same month and day. */
+const calEntry = (cal) => (cal ? { date: cal.date, selected: cal.selected } : null);
+
+/**
+ * Each tab switch is a history entry, so the phone's "back" returns to the previous tab instead of closing the app.
+ * cal: the calendar's month and day to open on (null = this month).
+ */
+function switchTab(name, { push = true, cal = null } = {}) {
+  if (push && name !== state.tab) {
+    history.replaceState({ tab: state.tab, cal: state.tab === 'calendar' ? calEntry(state.cal) : null }, '');
+    history.pushState({ tab: name, cal: calEntry(cal) }, '', `#${name}`);
+  }
+  state.tab = name;
+  if (name === 'calendar') state.cal = cal;
+  for (const tab of Object.keys(TAB_LOADERS)) $(`tab-${tab}`).hidden = tab !== name;
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  reloadTab();
+}
+
+function reloadTab() {
+  TAB_LOADERS[state.tab]().catch((err) => console.error(err));
+}
+
+// ---------- upcoming ----------
+
+async function loadUpcoming() {
+  const { today, upcoming, giftDaysBefore } = await api('GET', '/api/overview');
+  $('today-label').textContent = `היום: ${today.hebrew} · ${today.gregorian}`;
+
+  const groups = { today: [], week: [], later: [] };
+  for (const ev of upcoming) {
+    if (ev.daysUntil === 0) groups.today.push(ev);
+    else if (ev.daysUntil <= 7) groups.week.push(ev);
+    else groups.later.push(ev);
+  }
+  fillList('list-today', groups.today, 'אין אירועים היום');
+  fillList('list-week', groups.week, 'אין אירועים בשבוע הקרוב');
+  fillList('list-later', groups.later, 'אין אירועים נוספים בחודש הקרוב');
+
+  // each item leads to the first card that still needs it
+  const todo = [];
+  const giftEvents = upcoming.filter((e) => e.daysUntil <= giftDaysBefore && CELEBRATIONS.has(e.type) && !e.gift);
+  const callEvents = upcoming.filter((e) => e.callToday && !e.call);
+  const calls = callEvents.length;
+  const gifts = giftEvents.length;
+  if (calls) todo.push([calls === 1 ? 'שיחה אחת לאחל מזל טוב היום' : `${calls} שיחות לאחל מזל טוב היום`, callEvents[0], 'call']);
+  if (gifts) todo.push([gifts === 1 ? 'מתנה אחת שעוד לא סומנה' : `${gifts} מתנות שעוד לא סומנו`, giftEvents[0], 'gift']);
+  const links = todo.flatMap(([label, ev, field], i) => [
+    i ? ', ' : null,
+    el('button', { type: 'button', class: 'link', onclick: () => showCard(ev.key, field) }, label),
+  ]).filter(Boolean);
+  $('todo-banner').replaceChildren(icon('info'), el('span', {}, 'נשאר: ', ...links));
+  $('todo-banner').hidden = !todo.length;
+  $('push-banner').hidden = localStorage.getItem(PUSH_BANNER_OFF) === '1' || !(await pushIsOff());
+}
+
+/** "לא, תודה" on the notifications banner is remembered on this device; they can still be turned on in the settings. */
+const PUSH_BANNER_OFF = 'pushBannerOff';
+function dismissPushBanner() {
+  localStorage.setItem(PUSH_BANNER_OFF, '1');
+  $('push-banner').hidden = true;
+}
+
+/** Scrolls to a reminder card, flashes it and focuses its checkbox. */
+function showCard(key, field) {
+  const card = [...$('tab-upcoming').querySelectorAll('article[data-key]')].find((a) => a.dataset.key === key);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  card.querySelector(`input[data-field="${field}"]`)?.focus({ preventScroll: true });
+  flash(card);
+}
+
+function flash(node) {
+  node.classList.remove('flash');
+  void node.offsetWidth; // restart the animation
+  node.classList.add('flash');
+}
+
+/** From a reminder (or a calendar day) to the person / couple in the family tree. */
+function showInTree({ personId, coupleId }) {
+  $('family-search').value = '';
+  state.revealInTree = { personId, coupleId };
+  switchTab('family');
+}
+
+/** After the tree is drawn: opens the branches above the person / couple, scrolls to them and flashes them. */
+function revealInTree({ personId, coupleId }) {
+  const [selector, attr, id] = coupleId ? ['.couple-unit', 'couple', coupleId] : ['.person-box', 'person', personId];
+  const box = [...$('family-tree').querySelectorAll(selector)].find((n) => n.dataset[attr] === id);
+  if (!box) return;
+  for (let node = box.closest('details'); node; node = node.parentElement.closest('details')) node.open = true;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  box.querySelector('.edit-btn')?.focus({ preventScroll: true });
+  flash(box);
+}
+
+/** From the family tree to a date in the calendar, with that day selected. */
+function showInCalendar(iso) {
+  switchTab('calendar', { cal: { date: iso, selected: iso, reveal: true } });
+}
+
+/** "יום הולדת 5: <date> · בעוד שבוע" – only the date opens that day in the calendar. */
+const eventDateLine = (label, n) => el('span', {}, `${label}: `,
+  n.iso ? el('button', { type: 'button', class: 'link', title: 'הצגה בלוח השנה', onclick: () => showInCalendar(n.iso) }, n.dateLabel) : n.dateLabel,
+  ` · ${whenText(n.daysUntil)}`);
+
+function fillList(id, events, emptyText) {
+  const container = $(id);
+  container.replaceChildren(...(events.length
+    ? events.map((ev) => eventCard(ev, { compact: true }))
+    : [el('p', { class: 'empty' }, icon('check'), emptyText)]));
+}
+
+/** "כ״ט כסלו תשפ״ז" -> big day + month (the year is in the text line). */
+function dateTile(ev) {
+  const parts = ev.hebrewDate.split(' ');
+  return el('div', { class: 'date-tile', 'aria-hidden': 'true' },
+    el('span', { class: 'dt-day' }, parts[0]),
+    el('span', { class: 'dt-month' }, parts.slice(1, -1).join(' ')));
+}
+
+/** compact: a celebration whose gift is bought shrinks to one line until the day itself (or the day to call). */
+function eventCard(ev, { compact = false } = {}) {
+  if (ev.type === 'appointment') return appointmentCard(ev);
+  if (compact && CELEBRATIONS.has(ev.type) && ev.gift && ev.daysUntil > 0 && !ev.callToday) {
+    return el('article', { class: `card compact ${ev.type}`, 'data-key': ev.key },
+      el('span', { class: 'when' }, whenText(ev.daysUntil)),
+      el('h3', {}, ev.title),
+      checkBox(ev, 'gift', 'מתנה נקנתה', 'gift'));
+  }
+  const isToday = ev.daysUntil === 0;
+  const yahrzeit = ev.type === 'yahrzeit';
+  const soon = ev.callToday || (yahrzeit && ev.daysUntil >= 0 && ev.daysUntil <= 1);
+  const actions = el('div', { class: 'actions' });
+  if (yahrzeit) actions.append(infoRow('flame', 'נר נשמה מדליקים בערב שלפני'));
+  if (ev.type === 'brit') actions.append(infoRow('info', 'היום השמיני ללידה – אם הברית נדחתה, אפשר לרשום אותה כתור'));
+  if (ev.type === 'tefillin') actions.append(infoRow('info', 'חודש לפני הבר מצווה – אם נקבע יום אחר, אפשר לרשום אותו כתור'));
+  if (ev.callToday) {
+    for (const p of ev.phones) {
+      actions.append(el('a', { class: 'button call', href: telHref(p.phone) }, icon('phone'), `להתקשר ל${p.name}`));
+    }
+    actions.append(checkBox(ev, 'call', 'התקשרתי לאחל', 'phone'));
+  }
+  if (!yahrzeit) actions.append(checkBox(ev, 'gift', 'קניתי מתנה', 'gift'));
+  return el('article', { class: `card ${ev.type}${isToday ? ' today' : ''}`, 'data-key': ev.key },
+    dateTile(ev),
+    el('div', { class: 'card-main' },
+      el('div', { class: 'card-top' },
+        el('span', { class: `when${soon ? ' now' : ''}` }, whenText(ev.daysUntil)),
+        el('span', { class: 'type-icon' }, icon(TYPE_ICON[ev.type] || 'cake'))),
+      el('h3', {}, ev.title),
+      el('div', { class: 'meta' },
+        ev.relation ? el('span', { class: 'badge' }, ev.relation) : null,
+        el('span', {}, `${ev.hebrewDate} · ${ev.gregorianDate}`),
+        ev.personId || ev.coupleId ? button('הצגה בעץ', () => showInTree(ev), { cls: 'link tree-link', icon: 'users' }) : null),
+      actions));
+}
+
+const GREG_MONTH = new Intl.DateTimeFormat('he-IL', { month: 'short' });
+
+/** A one-time appointment: Gregorian date tile, the hour, and an edit button. */
+function appointmentCard(ev) {
+  const date = new Date(`${ev.date}T00:00`);
+  const soon = ev.daysUntil === 0 || ev.daysUntil === 1;
+  return el('article', { class: `card appointment${ev.daysUntil === 0 ? ' today' : ''}` },
+    el('div', { class: 'date-tile', 'aria-hidden': 'true' },
+      el('span', { class: 'dt-day' }, String(date.getDate())),
+      el('span', { class: 'dt-month' }, GREG_MONTH.format(date))),
+    el('div', { class: 'card-main' },
+      el('div', { class: 'card-top' },
+        el('span', { class: `when${soon ? ' now' : ''}` }, `${whenText(ev.daysUntil)}${ev.time ? ` בשעה ${ev.time}` : ''}`),
+        el('span', { class: 'type-icon' }, icon('clock')),
+        editButton(`עריכת ${ev.title}`, () => openAppointmentDialog({ appointment: ev }))),
+      el('h3', {}, ev.title),
+      el('div', { class: 'meta' },
+        ev.note ? el('span', { class: 'badge' }, ev.note) : null,
+        el('span', {}, `${ev.gregorianDate} · ${ev.hebrewDate}`))));
+}
+
+/** A real checkbox (keyboard/screen-reader friendly) drawn as a pill toggle. */
+function checkBox(ev, field, label, iconName) {
+  const input = el('input', { type: 'checkbox', checked: ev[field], 'data-field': field });
+  const toggle = el('label', { class: `toggle${ev[field] ? ' done' : ''}` },
+    input,
+    el('span', { class: 'toggle-box' }, icon(iconName, 'icon off'), icon('check', 'icon on')),
+    el('span', {}, label));
+  input.addEventListener('change', async () => {
+    input.disabled = true;
+    toggle.classList.toggle('done', input.checked);
+    try {
+      await api('POST', '/api/checks', { key: ev.key, field, value: input.checked });
+      reloadTab();
+    } catch (err) {
+      input.checked = !input.checked;
+      toggle.classList.toggle('done', input.checked);
+      input.disabled = false;
+      alert(err.message);
+    }
+  });
+  return toggle;
+}
+
+// ---------- calendar ----------
+
+const WEEKDAYS = [['ראשון', 'א׳'], ['שני', 'ב׳'], ['שלישי', 'ג׳'], ['רביעי', 'ד׳'], ['חמישי', 'ה׳'], ['שישי', 'ו׳'], ['שבת', 'ש׳']];
+
+async function loadCalendar() {
+  // date = any day of the shown Hebrew month (null = this month), or year + month key from the quick jump;
+  // selected = the selected day (ISO)
+  if (!state.cal) state.cal = { date: null, selected: null };
+  const reveal = state.cal.reveal;
+  closeDayMenu();
+  const { date, year, month } = state.cal;
+  const query = year ? `?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}` : date ? `?date=${date}` : '';
+  const data = await api('GET', `/api/calendar${query}`);
+  state.cal = {
+    date: data.days[0].iso, selected: state.cal.selected, prev: data.prev, next: data.next,
+    hyear: data.hyear, yearLabel: data.yearLabel, leap: data.leap, monthKey: data.monthKey,
+  };
+  $('cal-today').hidden = data.days.some((d) => d.isToday);
+  if (!$('cal-jump').hidden) {
+    state.picker = state.cal.hyear;
+    renderPicker();
+  }
+  $('cal-title').textContent = data.title;
+  $('cal-subtitle').textContent = data.gregorianTitle;
+  const cells = WEEKDAYS.map(([long, short]) =>
+    el('div', { class: 'cal-head' }, el('span', { class: 'long' }, long), el('span', { class: 'short' }, short)));
+  for (let i = 0; i < data.firstWeekday; i++) cells.push(el('div', { class: 'cal-cell blank' }));
+  for (const day of data.days) {
+    const label = `${day.hebrew} – ${day.gregorianLong}${day.holidays.length ? `, ${day.holidays.join(', ')}` : ''}${day.events.length ? `: ${day.events.map((e) => e.title).join(', ')}` : ''}`;
+    // a tap shows the day's actions: a menu next to the day, or on a phone the day's details below the calendar
+    const festive = day.events.some((e) => e.festive);
+    const cell = el('button', {
+      type: 'button',
+      class: `cal-cell${day.rest ? ' rest' : ''}${festive ? ' festive' : ''}${day.isToday ? ' today' : ''}`,
+      'data-day': day.iso,
+      'aria-label': label,
+      onclick: () => {
+        selectDay(day);
+        if (PHONE.matches) $('cal-details').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else openDayMenu(cell, day);
+      },
+      oncontextmenu: (event) => {
+        event.preventDefault();
+        selectDay(day);
+        openDayMenu(cell, day);
+      },
+    },
+    el('span', { class: 'cal-day' }, el('span', { class: 'cal-num' }, day.num),
+      festive ? el('span', { class: 'cal-festive', 'aria-hidden': 'true' }, icon('sparkles')) : null,
+      el('span', { class: 'cal-heb' }, day.gregorian)),
+    ...day.holidays.map((h) => el('span', { class: 'cal-holiday' }, h)),
+    day.events.length ? el('span', { class: 'cal-events' },
+      ...day.events.map((ev) => el('span', { class: `cal-event ${ev.type}` }, icon(TYPE_ICON[ev.type] || 'cake'), el('span', {}, ev.short)))) : null);
+    cells.push(cell);
+  }
+  $('cal-grid').replaceChildren(...cells);
+  const selected = data.days.find((d) => d.iso === state.cal.selected) || data.days.find((d) => d.isToday);
+  if (selected) selectDay(selected);
+  else $('cal-details').replaceChildren();
+  const cell = reveal && cells.find((c) => c.dataset?.day === state.cal.selected);
+  if (cell) {
+    cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    flash(cell);
+  }
+}
+
+/** The same width as the phone layout in style.css. */
+const PHONE = matchMedia('(max-width: 600px)');
+
+/** The calendar's "add appointment" button: on the selected day unless it has passed. */
+function addAppointmentFromCalendar() {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const selected = state.cal?.selected;
+  openAppointmentDialog({ date: selected && selected >= today ? selected : today });
+}
+
+/** What can be added on a day: an appointment from today on, a newborn up to today. */
+function dayActions(day) {
+  const iso = day.iso;
+  return [
+    day.past ? null : { label: 'הוספת תור / פגישה', icon: 'calendarPlus', run: () => openAppointmentDialog({ date: iso }) },
+    day.future ? null : { label: 'נולד/ה תינוק/ת ביום הזה', icon: 'baby', run: () => openNewborn(iso) },
+  ].filter(Boolean);
+}
+
+function selectDay(day) {
+  state.cal.selected = day.iso;
+  document.querySelectorAll('.cal-cell[data-day]').forEach((c) => c.classList.toggle('selected', c.dataset.day === day.iso));
+  $('cal-details').replaceChildren(
+    el('h3', { class: 'section-title' }, icon('calendar'), `${day.hebrew} · ${day.gregorianLong}${day.holidays.length ? ` · ${day.holidays.join(', ')}` : ''}`),
+    ...(day.events.length ? day.events.map((ev) => eventCard(ev)) : [el('p', { class: 'empty' }, icon('info'), 'אין אירועים ביום הזה')]),
+    el('div', { class: 'day-actions' },
+      ...dayActions(day).map((a) => button(a.label, a.run, { cls: 'dashed', icon: a.icon }))));
+}
+
+/** A small menu next to a day in the calendar with that day's actions. */
+function openDayMenu(cell, day) {
+  closeDayMenu();
+  const menu = el('div', { class: 'cal-menu', role: 'menu', 'aria-label': `${day.hebrew} · ${day.gregorianLong}` },
+    ...dayActions(day).map((a) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeDayMenu(); a.run(); } }, icon(a.icon), a.label)));
+  document.body.append(menu);
+  state.dayMenu = { menu, cell };
+  // below the day, or above it when there is no room; kept inside the window
+  const rect = cell.getBoundingClientRect();
+  const below = rect.bottom + 4 + menu.offsetHeight <= innerHeight;
+  menu.style.top = `${Math.max(4, below ? rect.bottom + 4 : rect.top - 4 - menu.offsetHeight)}px`;
+  const left = rect.left + rect.width / 2 - menu.offsetWidth / 2;
+  menu.style.left = `${Math.min(Math.max(4, left), innerWidth - menu.offsetWidth - 4)}px`;
+  menu.querySelector('button').focus({ preventScroll: true }); // a scroll would close the menu
+}
+
+function closeDayMenu({ refocus = false } = {}) {
+  if (!state.dayMenu) return;
+  const { menu, cell } = state.dayMenu;
+  state.dayMenu = null;
+  menu.remove();
+  if (refocus) cell.focus();
+}
+
+function moveMonth(delta) {
+  if (!state.cal?.prev) return;
+  state.cal = { date: delta < 0 ? state.cal.prev : state.cal.next, selected: null };
+  reloadTab();
+}
+
+// ---------- month picker (opened from the calendar title) ----------
+
+/** Label + leap flag of a Hebrew year the picker can show, or null outside the range. */
+function pickerYear(hyear) {
+  const { futureYears = [], years } = state.meta;
+  const found = [...futureYears, ...years].find((y) => y.value === hyear);
+  if (found) return found;
+  return hyear === state.cal?.hyear ? { value: hyear, label: state.cal.yearLabel, leap: state.cal.leap } : null;
+}
+
+function renderPicker() {
+  const year = pickerYear(state.picker);
+  $('jump-year-label').textContent = year.label;
+  $('jump-prev-year').disabled = !pickerYear(state.picker - 1);
+  $('jump-next-year').disabled = !pickerYear(state.picker + 1);
+  const shown = state.picker === state.cal.hyear ? state.cal.monthKey : null;
+  $('jump-months').replaceChildren(...state.meta.months
+    .filter((m) => m.leap === undefined || m.leap === year.leap)
+    .map((m) => el('button', {
+      type: 'button',
+      class: m.key === shown ? 'current' : null,
+      'aria-current': m.key === shown ? 'true' : null,
+      onclick: () => jumpTo({ year: state.picker, month: m.key, selected: null }),
+    }, m.label)));
+}
+
+function togglePicker(open = $('cal-jump').hidden) {
+  $('cal-jump').hidden = !open;
+  $('cal-title-btn').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  state.picker = state.cal.hyear;
+  renderPicker();
+  ($('jump-months').querySelector('.current') || $('jump-months').querySelector('button'))?.focus();
+}
+
+function stepPickerYear(delta) {
+  if (!pickerYear(state.picker + delta)) return;
+  state.picker += delta;
+  renderPicker();
+}
+
+function jumpTo(cal) {
+  togglePicker(false);
+  $('cal-title-btn').focus();
+  state.cal = cal;
+  reloadTab();
+}
+
+function jumpToDate(event) {
+  event.preventDefault();
+  const iso = $('cal-greg').value;
+  jumpTo({ date: iso, selected: iso });
+}
+
+/** A baby born on a calendar day: the person form with that birth date, the parents are picked in it. */
+async function openNewborn(iso) {
+  try {
+    await loadFamily();
+    openPersonDialog({ bornOn: iso });
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// ---------- appointments ----------
+
+function openAppointmentDialog({ appointment = null, date = '' }) {
+  state.appointmentId = appointment?.id || null;
+  $('appointment-title').textContent = appointment ? 'עריכת תור / פגישה' : 'תור / פגישה חדשים';
+  $('a-title').value = appointment?.title || '';
+  $('a-date').value = appointment?.date || date;
+  $('a-time').value = appointment?.time || '';
+  $('a-note').value = appointment?.note || '';
+  $('a-delete').hidden = !appointment;
+  $('appointment-error').textContent = '';
+  $('appointment-dialog').showModal();
+  $('a-title').focus();
+}
+
+/** After saving, the calendar shows the appointment's day (also when the date was moved to another month). */
+function showCalendarDay(iso) {
+  if (state.tab !== 'calendar' || !iso) return;
+  state.cal = { date: iso, selected: iso };
+}
+
+async function submitAppointment(event) {
+  event.preventDefault();
+  const body = { title: $('a-title').value, date: $('a-date').value, time: $('a-time').value, note: $('a-note').value };
+  const id = state.appointmentId;
+  try {
+    if (id) await api('PUT', `/api/appointments/${encodeURIComponent(id)}`, body);
+    else await api('POST', '/api/appointments', body);
+    $('appointment-dialog').close();
+    showCalendarDay(body.date);
+    reloadTab();
+  } catch (err) {
+    $('appointment-error').textContent = err.message;
+  }
+}
+
+async function deleteAppointmentFromDialog() {
+  if (!confirm(`למחוק את "${$('a-title').value}"?`)) return;
+  try {
+    await api('DELETE', `/api/appointments/${encodeURIComponent(state.appointmentId)}`);
+    $('appointment-dialog').close();
+    reloadTab();
+  } catch (err) {
+    $('appointment-error').textContent = err.message;
+  }
+}
+
+// ---------- family tree ----------
+
+async function loadFamily() {
+  state.family = await api('GET', '/api/family');
+  if (state.family.meId && !state.openNodes.size) state.openNodes.add(state.family.meId);
+  renderFamily();
+}
+
+function renderFamily() {
+  const empty = state.family.people.length === 0;
+  $('family-empty').hidden = !empty;
+  $('family-search-wrap').hidden = empty;
+  $('add-other-btn').hidden = empty;
+  const query = $('family-search').value.trim().toLowerCase();
+  $('family-tree').replaceChildren(...(query ? searchResults(query) : treeNodes()));
+  if (state.revealInTree && state.tab === 'family') {
+    revealInTree(state.revealInTree);
+    state.revealInTree = null;
+  }
+}
+
+function birthLine(p) {
+  if (!p.birthLabel) return button('הוספת תאריך לידה', () => openPersonDialog({ person: p, focusBirth: true }), { cls: 'link' });
+  const n = p.next;
+  if (!n) return `תאריך לידה: ${p.birthLabel}`;
+  return eventDateLine(`יום הולדת${n.count ? ` ${n.count}` : ''}`, n);
+}
+
+function yahrzeitLine(p) {
+  if (!p.deathLabel) return button('הוספת תאריך פטירה (ליום השנה)', () => openPersonDialog({ person: p, focusDeath: true }), { cls: 'link' });
+  const n = p.yahrzeit;
+  if (!n) return `תאריך פטירה: ${p.deathLabel}`;
+  return eventDateLine(`יום השנה${n.count ? ` ה־${n.count}` : ''}`, n);
+}
+
+function weddingLine(c) {
+  if (!c.wedding) return button('הוספת תאריך חתונה', () => openCoupleDialog({ couple: c }), { cls: 'link' });
+  const n = c.next;
+  if (!n) return `החתונה: ${c.weddingLabel}`;
+  if (n.type === 'wedding') return eventDateLine('החתונה', n);
+  return eventDateLine(`יום נישואין${n.count ? ` ${n.count}` : ''}`, n);
+}
+
+const ageText = (p) => (p.age ? `${p.gender === 'female' ? 'בת' : p.gender === 'male' ? 'בן' : 'גיל'} ${p.age}` : null);
+
+/** "שם מלא: אברהם בנימין בן שרה רחל" when the mother is known, otherwise just the full name (if any). */
+function nameLine(p) {
+  const name = p.prayerName || p.fullName;
+  return name ? infoRow('user', `שם מלא: ${name}`) : null;
+}
+
+/** The parents' names typed for someone whose parents are not in the list (e.g. a bride or groom). */
+function parentsLine(p) {
+  const names = [p.fatherName, p.motherName].filter(Boolean);
+  return names.length ? infoRow('users', `${names.length > 1 ? 'ההורים' : p.fatherName ? 'האבא' : 'האמא'}: ${names.join(' ו')}`) : null;
+}
+
+const phoneLine = (p) => (p.phone ? infoRow('phone', el('a', { href: telHref(p.phone), dir: 'ltr' }, p.phone)) : null);
+const editButton = (aria, onclick) => el('button', { type: 'button', class: 'edit-btn', 'aria-label': aria, title: aria, onclick }, icon('pencil'));
+const actions = (...buttons) => (buttons.some(Boolean) ? el('div', { class: 'box-actions' }, ...buttons) : null);
+
+const MIN_ENGAGEMENT_AGE = 17;
+
+/** One person's card. `single` = not engaged/married yet, so offer an engagement (from age 17, or when the age is unknown). */
+function personBox(p, single) {
+  const canEngage = single && (p.age == null || p.age >= MIN_ENGAGEMENT_AGE);
+  return el('div', { class: 'person-box', 'data-person': p.id },
+    el('div', { class: 'person-head' },
+      avatar(p),
+      el('div', { class: 'person-title' },
+        el('span', { class: 'person-name' }, p.displayName),
+        ageText(p) ? el('span', { class: 'age' }, ageText(p)) : null,
+        p.relation ? el('span', { class: 'badge' }, p.relation) : null),
+      editButton(`עריכת ${p.displayName}`, () => openPersonDialog({ person: p }))),
+    nameLine(p),
+    parentsLine(p),
+    infoRow('cake', birthLine(p)),
+    p.brit ? infoRow('sparkles', eventDateLine('ברית', p.brit)) : null,
+    p.tefillin ? infoRow('sparkles', eventDateLine('הנחת תפילין', p.tefillin)) : null,
+    p.deceased ? infoRow('flame', yahrzeitLine(p)) : null,
+    phoneLine(p),
+    actions(canEngage ? button('אירוסין', () => openPersonDialog({ spouseOf: p }), { cls: 'ghost', icon: 'rings', aria: `אירוסין של ${p.firstName}` }) : null));
+}
+
+/** A couple as one unit: the partners' cards side by side, then the shared wedding line and actions. */
+function coupleUnit(c, members) {
+  return el('div', { class: 'couple-unit', 'data-couple': c.id },
+    el('div', { class: 'pair' }, ...members.map((m) => personBox(m, false))),
+    el('div', { class: 'couple-box' },
+      el('div', { class: 'info-row' }, icon('rings'), el('span', {}, weddingLine(c)),
+        editButton(`עריכת פרטי החתונה של ${c.name}`, () => openCoupleDialog({ couple: c })))));
+}
+
+const kidCount = (kids) => {
+  if (kids.length > 1) return `${kids.length} ילדים`;
+  return kids[0].gender === 'female' ? 'ילדה אחת' : 'ילד אחד';
+};
+
+/** Tree from "me" down: each couple as one node (or a single person), then the children of all of them. */
+function treeNodes() {
+  const { people, couples, meId } = state.family;
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const placed = new Set();
+  const partnerOf = (c, id) => byId.get(c.partnerIds.find((x) => x !== id));
+
+  function node(p) {
+    placed.add(p.id);
+    const myCouples = couples.filter((c) => c.partnerIds.includes(p.id) && partnerOf(c, p.id));
+    const partners = myCouples.map((c) => partnerOf(c, p.id));
+    partners.forEach((q) => placed.add(q.id));
+    const parentIds = [p.id, ...partners.map((q) => q.id)];
+    const kids = people.filter((k) => !placed.has(k.id) && k.parentIds.some((id) => parentIds.includes(id)));
+
+    const body = el('div', { class: 'tree-body' });
+    if (myCouples.length === 0) body.append(personBox(p, true));
+    else if (myCouples.length === 1) body.append(coupleUnit(myCouples[0], [p, partners[0]]));
+    else {
+      // remarried: the person once, then each partner with that couple's wedding details
+      body.append(personBox(p, false));
+      myCouples.forEach((c, i) => body.append(coupleUnit(c, [partners[i]])));
+    }
+    const kidNodes = [];
+    for (const k of kids) if (!placed.has(k.id)) kidNodes.push(node(k));
+    // children only for a married couple; the add button closes that couple's list of children,
+    // often right under a grandchild's subtree, so it always names the parents
+    const addKid = myCouples.filter((c) => c.married).map((c) =>
+      button(`הוספת ילד/ה ל${p.firstName} ו${partnerOf(c, p.id).firstName}`,
+        () => openPersonDialog({ parentIds: c.partnerIds }), { cls: 'dashed add-kid', icon: 'baby' }));
+    if (kidNodes.length || addKid.length) body.append(el('div', { class: 'tree-children' }, ...kidNodes, ...addKid));
+
+    const asCouple = myCouples.length === 1;
+    const badge = p.id === meId && partners.length ? 'אנחנו' : p.relation;
+    const summary = el('summary', {},
+      icon('chevronLeft', 'icon chev'),
+      el('span', { class: 'avatars' }, avatar(p), asCouple ? avatar(partners[0]) : null),
+      el('span', { class: 'tree-title' },
+        el('span', { class: 'tree-name' }, asCouple ? myCouples[0].name : p.displayName),
+        badge ? el('span', { class: 'badge' }, badge) : null),
+      partners.length > 1 ? el('span', { class: 'tree-extra' }, `+ ${partners.map((q) => q.firstName).join(', ')}`) : null,
+      kids.length ? el('span', { class: 'tree-extra' }, icon('users'), kidCount(kids)) : null);
+    const details = el('details', { class: 'tree-node', open: state.openNodes.has(p.id) }, summary, body);
+    details.addEventListener('toggle', () => (details.open ? state.openNodes.add(p.id) : state.openNodes.delete(p.id)));
+    return details;
+  }
+
+  const nodes = [];
+  if (byId.has(meId)) nodes.push(node(byId.get(meId)));
+  const rest = people.filter((p) => !placed.has(p.id)).sort(byName);
+  const others = [];
+  for (const p of rest) {
+    if (!placed.has(p.id) && !p.parentIds.some((id) => byId.has(id) && !placed.has(id))) others.push(node(p));
+  }
+  for (const p of rest) if (!placed.has(p.id)) others.push(node(p));
+  if (others.length) nodes.push(el('h2', { class: 'section-title' }, icon('users'), meId ? 'אנשים נוספים' : 'המשפחה'), ...others);
+  return nodes;
+}
+
+function searchResults(query) {
+  const matches = state.family.people
+    .filter((p) => `${p.displayName} ${p.fullName || ''} ${p.relation || ''}`.toLowerCase().includes(query))
+    .sort(byName);
+  if (!matches.length) return [el('p', { class: 'empty' }, icon('search'), 'לא נמצא אף אחד בשם הזה')];
+  return [el('div', { class: 'results' }, ...matches.map((p) => personBox(p, false)))];
+}
+
+// ---------- forms ----------
+
+/** Hebrew date selects + optional Gregorian conversion. get() returns null when the month is unknown. */
+function datePicker(prefix, { yearLabel, allowNextYear = false }) {
+  const { days, months, years, nextYear } = state.meta;
+  const day = el('select', { id: `${prefix}-day` }, ...days.map((d) => el('option', { value: String(d.value) }, d.label)));
+  const month = el('select', { id: `${prefix}-month` });
+  const yearList = allowNextYear ? [nextYear, ...years] : years;
+  // the year is typed (e.g. "1960" or "תש״ך") and picked from a list; '' = unknown
+  const yearChoices = new Map(yearList.map((y) => [y.label, String(y.value)]));
+  const yearName = (value) => yearList.find((y) => String(y.value) === value)?.label || '';
+  let yearValue = '';
+  const year = el('input', {
+    id: `${prefix}-year`, role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': `${prefix}-year-list`,
+    maxlength: '40', autocomplete: 'off', placeholder: 'לא ידועה – להקליד שנה',
+  });
+  const yearOptions = el('ul', { id: `${prefix}-year-list`, class: 'combo-list', role: 'listbox', 'aria-label': yearLabel, hidden: true });
+  function setYear(value) {
+    yearValue = yearName(value) ? value : '';
+    year.value = yearName(yearValue);
+  }
+  /**
+   * The typed text decides: the exact Hebrew year ("תשך" -> תש״כ, not תשכ״א) or the only matching one is taken,
+   * an empty field is unknown, anything else goes back.
+   */
+  function commitYear() {
+    const text = year.value.trim();
+    const names = [...yearChoices.keys()];
+    const matches = text ? names.filter((name) => comboMatch(name, text)) : [];
+    const exact = text && names.find((name) => comboText(name.split(' (')[0]) === comboText(text));
+    if (yearChoices.has(text)) setYear(yearChoices.get(text));
+    else if (exact) setYear(yearChoices.get(exact));
+    else if (matches.length === 1) setYear(yearChoices.get(matches[0]));
+    else setYear(text ? yearValue : '');
+    fillMonths();
+  }
+  initCombo(year, yearOptions, {
+    choices: () => yearChoices,
+    empty: 'אין שנה כזאת ברשימה',
+    // a year picked from the list shows its months (Adar I / II) right away
+    onChange: () => { if (yearChoices.has(year.value)) commitYear(); },
+  });
+  year.addEventListener('blur', commitYear);
+
+  /** Only the Adar options that existed in the chosen year; a single-Adar year turns Adar I/II into "Adar". */
+  function fillMonths(value = month.value) {
+    const leap = yearList.find((y) => String(y.value) === yearValue)?.leap;
+    if (leap === false && (value === 'ADAR_I' || value === 'ADAR_II')) value = 'ADAR';
+    // a leap year with plain "Adar" selected keeps it, so saving explains that Adar I / II must be chosen
+    const list = months.filter((m) => leap === undefined || m.leap === undefined || m.leap === leap || m.key === value);
+    month.replaceChildren(el('option', { value: '' }, 'לא ידוע'), ...list.map((m) => el('option', { value: m.key }, m.label)));
+    month.value = value;
+  }
+  fillMonths('');
+  month.addEventListener('change', () => fillMonths());
+  const greg = el('input', { type: 'date', id: `${prefix}-greg` });
+  const sunset = el('input', { type: 'checkbox' });
+  const result = el('p', { role: 'status' });
+  sunset.addEventListener('change', () => { if (greg.value) convert(); });
+
+  async function convert() {
+    try {
+      const r = await api('POST', '/api/convert', { date: greg.value, afterSunset: sunset.checked });
+      day.value = String(r.hDay);
+      setYear(String(r.hYear));
+      fillMonths(r.hMonth);
+      result.textContent = `התאריך העברי: ${day.selectedOptions[0].text} ב${month.selectedOptions[0].text} – מולא למעלה`;
+    } catch (err) {
+      result.textContent = err.message;
+    }
+  }
+
+  const summary = el('summary', {}, 'יודעת רק את התאריך הלועזי?');
+  const gregBox = el('details', {},
+    summary,
+    el('label', { for: greg.id }, 'תאריך לועזי'), greg,
+    el('label', { class: 'inline' }, sunset, ' אחרי השקיעה'),
+    button('חשבי את התאריך העברי', convert, { icon: 'calendarCheck' }),
+    result);
+  const node = el('div', {},
+    el('div', { class: 'date-row' },
+      el('label', {}, 'יום ', day), el('label', {}, 'חודש ', month),
+      el('div', { class: 'date-field' }, el('label', { for: year.id }, yearLabel), el('div', { class: 'combo' }, year, yearOptions))),
+    gregBox);
+
+  function set(date) {
+    day.value = String(date?.hDay || 1);
+    setYear(date?.hYear ? String(date.hYear) : '');
+    fillMonths(date?.hMonth || '');
+    greg.value = '';
+    sunset.checked = false;
+    result.textContent = '';
+    summary.textContent = 'יודעת רק את התאריך הלועזי?';
+    gregBox.open = false;
+  }
+
+  return {
+    node,
+    // the year is committed first, in case the form is sent with Enter while still typing it
+    get: () => (commitYear(), month.value
+      ? { hDay: Number(day.value), hMonth: month.value, hYear: yearValue ? Number(yearValue) : null } : null),
+    set,
+    /** Starts from a known Gregorian day; the Gregorian details (and "after sunset") stay folded. */
+    fromGregorian(iso) {
+      set(null);
+      greg.value = iso;
+      summary.textContent = `לפי ${iso.split('-').reverse().join('.')} · היה אחרי השקיעה?`;
+      convert();
+    },
+  };
+}
+
+function coupleFields(prefix) {
+  const picker = datePicker(prefix, { yearLabel: 'שנת החתונה', allowNextYear: true });
+  const hint = el('p', { class: 'muted' }, 'חתונה שעוד לא הייתה – לבחור גם שנה. אחרי תאריך החתונה הם יסומנו כנשואים מעצמם.');
+  const dateBox = el('div', {}, hint, picker.node);
+  const noDate = el('input', { type: 'checkbox' });
+  noDate.addEventListener('change', () => { dateBox.hidden = noDate.checked; });
+  const noDateRow = el('label', { class: 'inline' }, noDate, ' עוד לא נקבע תאריך לחתונה');
+  // after the wedding the bride always takes the groom's surname – nothing to ask
+  let adoptSurname = false;
+  const node = el('div', {}, dateBox, noDateRow);
+  return {
+    node,
+    // married / engaged follows the wedding date on the server; "engaged" only matters while there is no date
+    get: () => ({
+      status: noDate.checked ? 'engaged' : 'married',
+      wedding: noDate.checked ? null : picker.get(),
+      adoptSurname,
+    }),
+    set(couple, { showAdopt, married = Boolean(couple?.married) }) {
+      picker.set(couple?.wedding);
+      noDate.checked = couple?.status === 'engaged' && !couple.wedding;
+      dateBox.hidden = noDate.checked;
+      // a wedding that already happened: no "future wedding" hint / "no date yet" option
+      hint.hidden = married;
+      noDateRow.hidden = married;
+      adoptSurname = showAdopt;
+    },
+  };
+}
+
+function initForms() {
+  if (state.forms || !state.meta) return;
+  state.forms = {
+    birth: datePicker('pb', { yearLabel: 'שנת לידה' }),
+    death: datePicker('pd', { yearLabel: 'שנת הפטירה' }),
+    personCouple: coupleFields('pc'),
+    couple: coupleFields('cc'),
+  };
+  $('p-birth').append(state.forms.birth.node);
+  $('p-death').append(state.forms.death.node);
+  $('p-couple-fields').append(state.forms.personCouple.node);
+  $('c-fields').append(state.forms.couple.node);
+}
+
+/**
+ * The parents are picked by typing (e.g. "כהן") from the married couples; an older choice is kept as is.
+ * state.parentChoices maps each shown name to the sorted parent ids.
+ */
+function parentOptions(selfId, parentIds) {
+  const { people, couples } = state.family;
+  const key = (ids) => [...ids].sort().join(':');
+  const choices = new Map();
+  const add = (name, value) => {
+    let label = name;
+    for (let n = 2; choices.has(label); n++) label = `${name} (${n})`;
+    choices.set(label, value);
+  };
+  for (const c of couples) {
+    if (c.married && c.name && !c.partnerIds.includes(selfId)) add(c.name, key(c.partnerIds));
+  }
+  const selected = key(parentIds);
+  if (selected && ![...choices.values()].includes(selected)) {
+    add(parentIds.map((id) => people.find((p) => p.id === id)?.firstName).filter(Boolean).join(' ו'), selected);
+  }
+  state.parentChoices = choices;
+  $('p-parents').value = [...choices].find(([, value]) => value === selected)?.[0] || '';
+}
+
+/** The typed parents as ids: [] when left empty, null when the text is not one of the options. */
+function pickedParentIds() {
+  const text = $('p-parents').value.trim();
+  if (!text) return [];
+  return state.parentChoices.get(text)?.split(':') || null;
+}
+
+/** Typed text matches a name regardless of quote marks and final letters: "תשך" / "תש\"ך" find "תש״כ". */
+const FINAL_LETTERS = { ך: 'כ', ם: 'מ', ן: 'נ', ף: 'פ', ץ: 'צ' };
+const comboText = (s) => s.replace(/["'״׳]/g, '').replace(/[ךםןףץ]/g, (c) => FINAL_LETTERS[c]);
+const comboMatch = (name, text) => comboText(name).includes(comboText(text));
+
+/**
+ * A field picked by typing: typing filters the names of choices() (a Map name -> value);
+ * pick with a tap/click, or the arrows + Enter. onChange runs after every edit / pick.
+ */
+function initCombo(input, list, { choices, empty, onChange = () => {} }) {
+  let active = -1;
+  const options = () => [...list.querySelectorAll('[role=option]')];
+
+  function highlight(index) {
+    active = index;
+    options().forEach((li, i) => li.classList.toggle('active', i === index));
+    const current = options()[index];
+    if (current) {
+      input.setAttribute('aria-activedescendant', current.id);
+      current.scrollIntoView({ block: 'nearest' });
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+  function move(step) {
+    const count = options().length;
+    if (count) highlight(active < 0 ? (step > 0 ? 0 : count - 1) : (active + step + count) % count);
+  }
+  function open() {
+    const text = input.value.trim();
+    const names = [...choices().keys()];
+    // a name that was already picked shows the whole list, so it is easy to switch
+    const shown = !text || choices().has(text) ? names : names.filter((name) => comboMatch(name, text));
+    list.replaceChildren(...(shown.length
+      ? shown.map((name, i) => el('li', {
+        role: 'option',
+        id: `${input.id}-opt-${i}`,
+        'aria-selected': String(name === text),
+        onpointerdown: (event) => event.preventDefault(), // keep the focus in the field
+        onclick: () => choose(name),
+      }, name))
+      : [el('li', { class: 'empty' }, empty)]));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    highlight(-1);
+  }
+  function close() {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    highlight(-1);
+  }
+  function choose(name) {
+    input.value = name;
+    close();
+    onChange();
+  }
+  input.addEventListener('focus', open);
+  input.addEventListener('click', () => { if (list.hidden) open(); });
+  input.addEventListener('blur', close);
+  input.addEventListener('input', () => {
+    open();
+    onChange();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (list.hidden) open();
+      move(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter' && !list.hidden && active >= 0) {
+      event.preventDefault(); // pick, don't submit the form
+      choose(options()[active].textContent);
+    } else if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault(); // close the list, not the dialog
+      close();
+    }
+  });
+}
+
+/** "החתן" for a bride, "הכלה" for a groom. */
+const partnerWord = (p) => (p.gender === 'female' ? 'החתן' : p.gender === 'male' ? 'הכלה' : 'החתן/הכלה');
+
+function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe = false, focusBirth = false, focusDeath = false, bornOn = null }) {
+  const parents = parentIds.map((id) => state.family.people.find((p) => p.id === id)).filter(Boolean);
+  const newChild = !person && parents.length > 0;
+  // bornOn: a baby added from a calendar day – the parents are picked in the form
+  const baby = newChild || Boolean(bornOn);
+  // a maiden name is asked only for an existing person or someone added on her own:
+  // a newborn has none yet, and a new spouse's surname becomes the maiden name after the wedding
+  const askMaiden = Boolean(person) || (!spouseOf && !baby);
+  state.dialog = { personId: person?.id || null, spouseOf: spouseOf?.id || null, isMe, askMaiden, bornOn, parentIds: newChild ? parentIds : null };
+  let title = 'הוספת אדם';
+  if (person) title = `עריכה: ${person.displayName}`;
+  else if (isMe) title = 'מתחילים ממך';
+  else if (spouseOf) title = spouseOf.id === state.family.meId ? (spouseOf.gender === 'male' ? 'האישה שלך' : 'הבעל שלך') : `${partnerWord(spouseOf)} של ${spouseOf.firstName}`;
+  else if (bornOn) title = 'תינוק/ת חדש/ה במשפחה';
+  else if (parents.length) title = `ילד/ה של ${parents.map((p) => p.firstName).join(' ו')}`;
+  $('person-title').textContent = title;
+  $('p-gender-legend').textContent = baby ? 'בן או בת?' : 'מין';
+  $('p-female-label').textContent = baby ? 'בת' : 'נקבה';
+  $('p-male-label').textContent = baby ? 'בן' : 'זכר';
+  $('p-first').value = person?.firstName || '';
+  $('p-full').value = person?.fullName || '';
+  $('p-mother').value = person?.motherName || '';
+  $('p-father').value = person?.fatherName || '';
+  $('p-last').readOnly = false;
+  $('p-last').value = person?.lastName || '';
+  $('p-maiden').value = person?.maidenName || '';
+  const gender = person?.gender || (isMe ? 'female' : '') || ({ female: 'male', male: 'female' })[spouseOf?.gender] || '';
+  for (const r of $('person-form').querySelectorAll('input[name=gender]')) r.checked = r.value === gender;
+  // a new bride or groom is the opposite of the partner – nothing to ask
+  $('p-gender-row').hidden = !person && Boolean(spouseOf) && Boolean(gender);
+  syncNameFields();
+  $('p-phone').value = person?.phone || '';
+  $('p-note').value = person?.note || '';
+  // the note is shown as the relation only for someone outside the tree (the tree gives everyone else theirs)
+  $('p-note-row').hidden = person ? person.inTree : Boolean(spouseOf || isMe || baby);
+  $('p-deceased').checked = Boolean(person?.deceased);
+  // a new child or "me" is alive; it can still be changed later when editing
+  $('p-deceased-row').hidden = !person && (baby || isMe);
+  state.forms.death.set(person?.death);
+  syncDeathField();
+  if (bornOn) state.forms.birth.fromGregorian(bornOn);
+  else state.forms.birth.set(person?.birth);
+  // a new child's parents are the couple we came from
+  const showParents = !spouseOf && !isMe && !newChild;
+  $('p-parents-row').hidden = !showParents;
+  $('p-parents-label').textContent = bornOn ? 'של מי התינוק/ת? (ההורים)' : 'ההורים';
+  if (showParents) parentOptions(person?.id, person ? person.parentIds : parentIds);
+  syncSurname();
+  $('p-spouse-section').hidden = !spouseOf;
+  if (spouseOf) $('p-pick-existing').textContent = `${partnerWord(spouseOf)} כבר ברשימה? לבחירה מהרשימה`;
+  if (spouseOf) state.forms.personCouple.set(null, { showAdopt: true, married: spouseOf.id === state.family.meId });
+  $('p-delete').hidden = !person;
+  $('person-error').textContent = '';
+  $('person-dialog').showModal();
+  const birthField = focusBirth && $('p-birth').querySelector('select, input');
+  const deathField = focusDeath && $('p-death').querySelector('select, input');
+  (birthField || deathField || (bornOn ? $('p-parents') : $('p-first'))).focus();
+}
+
+/**
+ * Someone new with parents in the list gets the father's surname: shown, but not editable.
+ * It is typed only for someone without parents here – e.g. a bride or groom joining the family.
+ */
+function syncSurname() {
+  const d = state.dialog;
+  const ids = d.parentIds || ($('p-parents-row').hidden ? [] : pickedParentIds() || []);
+  const parents = ids.map((id) => state.family.people.find((p) => p.id === id)).filter(Boolean);
+  const from = parents.find((p) => p.gender === 'male') || parents[0];
+  const inherit = !d.personId && Boolean(from);
+  const last = $('p-last');
+  if (inherit) last.value = from.lastName || '';
+  else if (last.readOnly) last.value = '';
+  last.readOnly = inherit;
+  $('p-last-label').textContent = inherit ? `שם משפחה (כמו של ${from.gender === 'male' ? 'האבא' : 'ההורה'})` : 'שם משפחה';
+  // the parents' names are typed only when they are not in the list (e.g. a bride or groom)
+  $('p-mother-row').hidden = parents.some((p) => p.gender === 'female');
+  $('p-father-row').hidden = parents.some((p) => p.gender === 'male');
+}
+
+/** The death date (for the yahrzeit) is asked only for someone marked ז״ל. */
+function syncDeathField() {
+  $('p-death-row').hidden = $('p-deceased-row').hidden || !$('p-deceased').checked;
+}
+
+/** A man keeps one surname; only women get a maiden-name field (and the wedding surname hint). */
+function syncNameFields() {
+  const female = $('person-form').querySelector('input[name=gender]:checked')?.value === 'female';
+  $('p-maiden-row').hidden = !(state.dialog.askMaiden && female);
+  $('p-spouse-hint').hidden = !female;
+}
+
+async function submitPerson(event) {
+  event.preventDefault();
+  const d = state.dialog;
+  const picked = d.parentIds || ($('p-parents-row').hidden ? [] : pickedParentIds());
+  const body = {
+    firstName: $('p-first').value,
+    fullName: $('p-full').value,
+    motherName: $('p-mother-row').hidden ? '' : $('p-mother').value,
+    fatherName: $('p-father-row').hidden ? '' : $('p-father').value,
+    lastName: $('p-last').value,
+    maidenName: $('p-maiden-row').hidden ? '' : $('p-maiden').value,
+    gender: $('person-form').querySelector('input[name=gender]:checked')?.value || '',
+    phone: $('p-phone').value,
+    note: $('p-note').value,
+    deceased: !$('p-deceased-row').hidden && $('p-deceased').checked,
+    birth: state.forms.birth.get(),
+    death: $('p-death-row').hidden ? null : state.forms.death.get(),
+    parentIds: picked || [],
+  };
+  if (d.spouseOf) body.spouse = { partnerId: d.spouseOf, ...state.forms.personCouple.get() };
+  if (d.isMe) body.isMe = true;
+  try {
+    if (!picked) throw new Error('יש לבחור את ההורים מהרשימה (או להשאיר ריק אם הם לא ברשימה)');
+    if (d.bornOn && !body.parentIds.length) throw new Error('יש לבחור את ההורים של התינוק/ת');
+    if (d.personId) {
+      await api('PUT', `/api/people/${encodeURIComponent(d.personId)}`, body);
+    } else {
+      const { id } = await api('POST', '/api/people', body);
+      if (d.isMe) state.openNodes.add(id);
+      d.newId = id;
+    }
+    if (d.spouseOf) state.openNodes.add(d.spouseOf);
+    body.parentIds.forEach((id) => state.openNodes.add(id));
+    $('person-dialog').close();
+    await loadFamily();
+    if (state.tab !== 'family') reloadTab(); // e.g. a baby added from the calendar
+    // right after starting the tree, go straight on to the spouse (can be cancelled)
+    const me = d.isMe && d.newId && state.family.people.find((p) => p.id === d.newId);
+    if (me) openPersonDialog({ spouseOf: me });
+  } catch (err) {
+    $('person-error').textContent = err.message;
+  }
+}
+
+async function deletePersonFromDialog() {
+  const person = state.family.people.find((p) => p.id === state.dialog.personId);
+  if (!person || !confirm(`למחוק את ${person.displayName}? הילדים (אם יש) יישארו ברשימה.`)) return;
+  try {
+    await api('DELETE', `/api/people/${encodeURIComponent(person.id)}`);
+    $('person-dialog').close();
+    await loadFamily();
+  } catch (err) {
+    $('person-error').textContent = err.message;
+  }
+}
+
+function pickExistingSpouse() {
+  const partner = state.family.people.find((p) => p.id === state.dialog.spouseOf);
+  $('person-dialog').close();
+  openCoupleDialog({ partner });
+}
+
+function openCoupleDialog({ couple = null, partner = null }) {
+  state.coupleDialog = { coupleId: couple?.id || null, partnerId: partner?.id || null };
+  $('couple-title').textContent = couple ? `פרטי החתונה: ${couple.name}` : `האירוסין של ${partner.firstName}`;
+  if (partner) $('c-partner-label').textContent = partnerWord(partner);
+  $('c-partner-row').hidden = Boolean(couple);
+  if (!couple) {
+    const taken = new Set(state.family.couples.filter((c) => c.partnerIds.includes(partner.id)).flatMap((c) => c.partnerIds));
+    // state.partnerChoices maps each shown name to the person id
+    state.partnerChoices = new Map();
+    for (const p of state.family.people.filter((x) => x.id !== partner.id && !taken.has(x.id)).sort(byName)) {
+      const name = p.relation ? `${p.displayName} (${p.relation})` : p.displayName;
+      let label = name;
+      for (let n = 2; state.partnerChoices.has(label); n++) label = `${name} (${n})`;
+      state.partnerChoices.set(label, p.id);
+    }
+    $('c-partner').value = '';
+  }
+  state.forms.couple.set(couple, { showAdopt: !couple || couple.status === 'engaged' });
+  $('c-delete').hidden = !couple;
+  $('couple-error').textContent = '';
+  $('couple-dialog').showModal();
+  if (!couple) $('c-partner').focus();
+}
+
+async function submitCouple(event) {
+  event.preventDefault();
+  const d = state.coupleDialog;
+  const fields = state.forms.couple.get();
+  try {
+    if (d.coupleId) {
+      await api('PUT', `/api/couples/${encodeURIComponent(d.coupleId)}`, fields);
+    } else {
+      const partnerId = state.partnerChoices.get($('c-partner').value.trim());
+      if (!partnerId) throw new Error(`יש לבחור את ${$('c-partner-label').textContent} מהרשימה`);
+      await api('POST', '/api/couples', { partnerIds: [d.partnerId, partnerId], ...fields });
+      state.openNodes.add(d.partnerId);
+    }
+    $('couple-dialog').close();
+    await loadFamily();
+  } catch (err) {
+    $('couple-error').textContent = err.message;
+  }
+}
+
+async function deleteCoupleFromDialog() {
+  if (!confirm('לבטל את הקשר הזוגי? שני האנשים יישארו ברשימה.')) return;
+  try {
+    await api('DELETE', `/api/couples/${encodeURIComponent(state.coupleDialog.coupleId)}`);
+    $('couple-dialog').close();
+    await loadFamily();
+  } catch (err) {
+    $('couple-error').textContent = err.message;
+  }
+}
+
+// ---------- push notifications ----------
+
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+async function currentSubscription() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function pushIsOff() {
+  try {
+    return !(await currentSubscription());
+  } catch {
+    return true;
+  }
+}
+
+/** Re-send an existing subscription so the server knows this device even after a data reset. */
+async function syncExistingSubscription() {
+  try {
+    const sub = await currentSubscription();
+    if (sub) await api('POST', '/api/push/subscribe', { subscription: sub.toJSON() });
+  } catch (err) {
+    console.warn('Subscription sync failed', err);
+  }
+}
+
+async function updatePushStatus() {
+  const needsHomeScreen = isIos() && !isStandalone();
+  $('ios-hint').hidden = !needsHomeScreen;
+  $('push-enable').hidden = true;
+  $('push-test').hidden = true;
+  if (!pushSupported()) {
+    $('push-status').textContent = needsHomeScreen
+      ? 'באייפון ההתראות עובדות רק אחרי הוספת האתר למסך הבית (הסבר למטה).'
+      : 'הדפדפן הזה לא תומך בהתראות. מומלץ להשתמש ב-Chrome או Edge.';
+    return;
+  }
+  const sub = await currentSubscription();
+  if (Notification.permission === 'denied') {
+    $('push-status').textContent = 'ההתראות חסומות בדפדפן. יש לאפשר אותן בהגדרות האתר (סמל המנעול ליד הכתובת).';
+  } else if (sub) {
+    $('push-status').textContent = 'ההתראות פעילות במכשיר הזה ✓';
+    $('push-test').hidden = false;
+  } else {
+    $('push-status').textContent = 'ההתראות עדיין לא הופעלו במכשיר הזה.';
+    $('push-enable').hidden = false;
+  }
+}
+
+function base64UrlToBytes(base64Url) {
+  const base64 = (base64Url + '='.repeat((4 - (base64Url.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+async function enablePush() {
+  $('push-message').textContent = '';
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('לא ניתן אישור להתראות');
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api('GET', '/api/push/key');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
+    await api('POST', '/api/push/subscribe', { subscription: sub.toJSON() });
+    $('push-message').textContent = 'מעולה! מעכשיו התזכורות יקפצו במכשיר הזה.';
+  } catch (err) {
+    $('push-message').textContent = err.message;
+  }
+  await updatePushStatus();
+}
+
+async function testPush() {
+  try {
+    await api('POST', '/api/push/test');
+    $('push-message').textContent = 'נשלחה התראת בדיקה.';
+  } catch (err) {
+    $('push-message').textContent = err.message;
+  }
+}
+
+// ---------- settings ----------
+
+async function loadSettings() {
+  const s = await api('GET', '/api/settings');
+  $('set-gift-days').value = String(s.giftDaysBefore);
+  $('set-notify-hour').value = String(s.notifyHour);
+  $('settings-message').textContent = '';
+}
+
+async function saveSettings() {
+  $('settings-message').textContent = '';
+  try {
+    await api('PUT', '/api/settings', { giftDaysBefore: Number($('set-gift-days').value), notifyHour: Number($('set-notify-hour').value) });
+    $('settings-message').textContent = 'נשמר ✓';
+  } catch (err) {
+    $('settings-message').textContent = err.message;
+  }
+}
+
+// ---------- wiring ----------
+
+function bindEvents() {
+  $('login-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('login-error').textContent = '';
+    try {
+      await api('POST', '/api/login', { password: $('password').value });
+      $('password').value = '';
+      state.meta = await api('GET', '/api/meta');
+      await showApp();
+    } catch (err) {
+      $('login-error').textContent = err.message;
+    }
+  });
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  addEventListener('popstate', (event) => {
+    if ($('app-view').hidden) return;
+    const entry = event.state || { tab: tabFromHash() };
+    switchTab(Object.hasOwn(TAB_LOADERS, entry.tab) ? entry.tab : 'upcoming', { push: false, cal: entry.cal ?? null });
+  });
+  $('print-btn').addEventListener('click', () => window.print());
+  $('cal-prev').addEventListener('click', () => moveMonth(-1));
+  $('cal-next').addEventListener('click', () => moveMonth(1));
+  $('cal-today').addEventListener('click', () => { state.cal = null; reloadTab(); });
+  $('cal-title-btn').addEventListener('click', () => togglePicker());
+  $('jump-prev-year').addEventListener('click', () => stepPickerYear(-1));
+  $('jump-next-year').addEventListener('click', () => stepPickerYear(1));
+  $('jump-greg-form').addEventListener('submit', jumpToDate);
+  $('cal-jump').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    togglePicker(false);
+    $('cal-title-btn').focus();
+  });
+  $('family-search').addEventListener('input', renderFamily);
+  $('add-me-btn').addEventListener('click', () => openPersonDialog({ isMe: true }));
+  $('add-other-btn').addEventListener('click', () => openPersonDialog({}));
+  $('person-form').addEventListener('submit', submitPerson);
+  $('person-form').querySelectorAll('input[name=gender]').forEach((r) => r.addEventListener('change', syncNameFields));
+  initCombo($('p-parents'), $('p-parents-list'), { choices: () => state.parentChoices, empty: 'אין זוג כזה ברשימה', onChange: syncSurname });
+  initCombo($('c-partner'), $('c-partner-list'), { choices: () => state.partnerChoices, empty: 'אין מי שמתאים ברשימה' });
+  // the day menu closes on a click elsewhere, Escape, scrolling or resizing
+  document.addEventListener('pointerdown', (event) => {
+    if (state.dayMenu && !state.dayMenu.menu.contains(event.target)) closeDayMenu();
+    // the month picker closes on a click outside it (its title button toggles it by itself)
+    if (!$('cal-jump').hidden && !$('cal-jump').contains(event.target) && !$('cal-title-btn').contains(event.target)) togglePicker(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.dayMenu) closeDayMenu({ refocus: true });
+  });
+  addEventListener('scroll', () => closeDayMenu(), { capture: true, passive: true });
+  addEventListener('resize', () => closeDayMenu());
+  $('p-deceased').addEventListener('change', syncDeathField);
+  $('p-delete').addEventListener('click', deletePersonFromDialog);
+  $('p-pick-existing').addEventListener('click', pickExistingSpouse);
+  $('couple-form').addEventListener('submit', submitCouple);
+  $('c-delete').addEventListener('click', deleteCoupleFromDialog);
+  $('appointment-form').addEventListener('submit', submitAppointment);
+  $('a-delete').addEventListener('click', deleteAppointmentFromDialog);
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+  $('push-enable').addEventListener('click', enablePush);
+  $('push-banner-btn').addEventListener('click', () => switchTab('settings'));
+  $('push-banner-no').addEventListener('click', dismissPushBanner);
+  $('upcoming-add-appt').addEventListener('click', () => openAppointmentDialog({}));
+  $('cal-add-appt').addEventListener('click', addAppointmentFromCalendar);
+  $('set-gift-days').addEventListener('change', saveSettings);
+  $('set-notify-hour').addEventListener('change', saveSettings);
+  $('push-test').addEventListener('click', testPush);
+  $('logout-btn').addEventListener('click', async () => {
+    await api('POST', '/api/logout').catch(() => {});
+    showLogin();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !$('app-view').hidden && ['upcoming', 'calendar'].includes(state.tab)) {
+      reloadTab();
+    }
+  });
+}
+
+async function start() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch((err) => console.warn(err));
+  document.querySelectorAll('[data-icon]').forEach((slot) => slot.append(icon(slot.dataset.icon)));
+  bindEvents();
+  try {
+    state.meta = await api('GET', '/api/meta');
+  } catch {
+    return; // api() already showed the login screen
+  }
+  await showApp();
+}
+
+start();

@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ימי הולדת במשפחה</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ימי הולדת">
+  <meta name="theme-color" content="#b03a5b">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <section id="login-view" class="login" hidden>
+    <span class="logo big" data-icon="heart"></span>
+    <h1>ימי הולדת במשפחה</h1>
+    <p class="muted">תזכורות לימי הולדת וימי נישואין לפי התאריך העברי</p>
+    <form id="login-form" class="panel">
+      <label for="password">סיסמה</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="primary wide"><span class="i" data-icon="lock"></span>כניסה</button>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="logo" data-icon="heart"></span>
+          <div>
+            <h1>ימי הולדת במשפחה</h1>
+            <p id="today-label"></p>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="ניווט">
+          <button type="button" class="tab active" data-tab="upcoming"><span class="i" data-icon="bell"></span><span>תזכורות</span></button>
+          <button type="button" class="tab" data-tab="calendar"><span class="i" data-icon="calendar"></span><span>לוח שנה</span></button>
+          <button type="button" class="tab" data-tab="family"><span class="i" data-icon="users"></span><span>המשפחה</span></button>
+          <button type="button" class="tab" data-tab="settings"><span class="i" data-icon="sliders"></span><span>הגדרות</span></button>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section id="tab-upcoming">
+        <div id="push-banner" class="banner" hidden>
+          <span class="i" data-icon="bell"></span>
+          <span>כדי שהתזכורות יקפצו גם כשהאתר סגור – צריך להפעיל התראות.</span>
+          <span class="banner-buttons">
+            <button type="button" id="push-banner-btn">להפעלה</button>
+            <button type="button" id="push-banner-no" class="ghost">לא, תודה</button>
+          </span>
+        </div>
+        <div id="todo-banner" class="banner soft" role="status" hidden></div>
+        <div class="tab-tools">
+          <button type="button" id="upcoming-add-appt" class="ghost"><span class="i" data-icon="calendarPlus"></span>הוספת תור / פגישה</button>
+        </div>
+        <h2 class="section-title today"><span class="i" data-icon="sun"></span>היום</h2>
+        <div id="list-today"></div>
+        <h2 class="section-title"><span class="i" data-icon="calendar"></span>השבוע הקרוב</h2>
+        <div id="list-week"></div>
+        <h2 class="section-title"><span class="i" data-icon="clock"></span>בחודש הקרוב</h2>
+        <div id="list-later"></div>
+      </section>
+
+      <section id="tab-calendar" hidden>
+        <div class="cal-card">
+          <div class="cal-nav">
+            <button type="button" id="cal-prev" class="icon-btn" aria-label="החודש הקודם"><span class="i" data-icon="chevronRight"></span></button>
+            <div class="cal-titles">
+              <h2><button type="button" id="cal-title-btn" class="cal-title-btn" aria-expanded="false" aria-controls="cal-jump" title="בחירת חודש ושנה"><span id="cal-title"></span><span class="i" data-icon="chevronDown"></span></button></h2>
+              <div id="cal-subtitle" class="muted"></div>
+            </div>
+            <button type="button" id="cal-next" class="icon-btn" aria-label="החודש הבא"><span class="i" data-icon="chevronLeft"></span></button>
+            <!-- opens over the calendar, below the title -->
+            <div id="cal-jump" class="cal-jump" hidden>
+              <div class="jump-year">
+                <button type="button" id="jump-prev-year" class="icon-btn" aria-label="השנה הקודמת"><span class="i" data-icon="chevronRight"></span></button>
+                <div id="jump-year-label" aria-live="polite"></div>
+                <button type="button" id="jump-next-year" class="icon-btn" aria-label="השנה הבאה"><span class="i" data-icon="chevronLeft"></span></button>
+              </div>
+              <div id="jump-months" class="jump-months" role="group" aria-labelledby="jump-year-label"></div>
+              <details class="jump-greg">
+                <summary>יש לך תאריך לועזי?</summary>
+                <form id="jump-greg-form" class="jump-greg-form">
+                  <label for="cal-greg">תאריך לועזי</label>
+                  <div class="jump-greg-row">
+                    <input type="date" id="cal-greg" required min="1900-01-01" max="2199-12-31">
+                    <button type="submit" class="primary">מעבר</button>
+                  </div>
+                </form>
+              </details>
+            </div>
+          </div>
+          <div class="cal-tools">
+            <button type="button" id="cal-add-appt" class="ghost"><span class="i" data-icon="calendarPlus"></span>הוספת תור / פגישה</button>
+            <button type="button" id="cal-today" class="ghost"><span class="i" data-icon="calendarCheck"></span>חזרה לחודש הנוכחי</button>
+            <button type="button" id="print-btn" class="ghost"><span class="i" data-icon="printer"></span>הדפסה</button>
+          </div>
+          <div id="cal-grid" class="cal-grid"></div>
+        </div>
+        <div id="cal-details"></div>
+      </section>
+
+      <section id="tab-family" hidden>
+        <div id="family-empty" class="panel empty-state" hidden>
+          <span class="panel-icon big" data-icon="users"></span>
+          <h2>בונים את העץ המשפחתי</h2>
+          <p>מתחילים ממך ומבעלך, ואז מוסיפים את הילדים, החתנים והכלות, הנכדים והנינים.</p>
+          <button type="button" id="add-me-btn" class="primary wide"><span class="i" data-icon="userPlus"></span>להתחיל – הוספת הפרטים שלי</button>
+        </div>
+        <div class="search" id="family-search-wrap">
+          <span class="i" data-icon="search"></span>
+          <input id="family-search" type="search" placeholder="חיפוש לפי שם..." aria-label="חיפוש לפי שם">
+        </div>
+        <div id="family-tree"></div>
+        <button type="button" id="add-other-btn" class="wide dashed"><span class="i" data-icon="userPlus"></span>הוספת אדם שלא בעץ (אחות, חברה...)</button>
+      </section>
+
+      <section id="tab-settings" hidden>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="bell"></span><h2>התראות קופצות</h2></div>
+          <p id="push-status"></p>
+          <p id="ios-hint" class="banner" hidden>
+            כדי לקבל התראות באייפון: פותחים את האתר ב-Safari, לוחצים על כפתור השיתוף (ריבוע עם חץ למעלה),
+            בוחרים "הוספה למסך הבית", ואז פותחים את האפליקציה מהאייקון החדש וחוזרים למסך הזה.
+          </p>
+          <div class="form-buttons">
+            <button type="button" id="push-enable" class="primary" hidden><span class="i" data-icon="bell"></span>הפעלת התראות במכשיר הזה</button>
+            <button type="button" id="push-test" hidden><span class="i" data-icon="send"></span>שליחת התראת בדיקה</button>
+          </div>
+          <p id="push-message" role="status"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="sliders"></span><h2>מתי להזכיר</h2></div>
+          <label for="set-gift-days">כמה זמן לפני יום הולדת או יום נישואין להזכיר לקנות מתנה</label>
+          <select id="set-gift-days">
+            <option value="1">יום אחד לפני</option>
+            <option value="2">יומיים לפני</option>
+            <option value="3">3 ימים לפני</option>
+            <option value="5">5 ימים לפני</option>
+            <option value="7">שבוע לפני</option>
+            <option value="10">10 ימים לפני</option>
+            <option value="14">שבועיים לפני</option>
+            <option value="21">3 שבועות לפני</option>
+            <option value="30">חודש לפני</option>
+          </select>
+          <label for="set-notify-hour">באיזו שעה לשלוח את ההתראות</label>
+          <select id="set-notify-hour">
+            <option value="7">07:00</option>
+            <option value="8">08:00</option>
+            <option value="9">09:00</option>
+            <option value="10">10:00</option>
+            <option value="11">11:00</option>
+            <option value="12">12:00</option>
+            <option value="13">13:00</option>
+            <option value="14">14:00</option>
+            <option value="15">15:00</option>
+            <option value="16">16:00</option>
+            <option value="17">17:00</option>
+            <option value="18">18:00</option>
+            <option value="19">19:00</option>
+            <option value="20">20:00</option>
+          </select>
+          <p class="muted">בערב שבת וחג ההתראות נשלחות עד הצהריים, ובשבת וחג לא נשלחות.</p>
+          <p id="settings-message" role="status"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="download"></span><h2>גיבוי</h2></div>
+          <p>השרת שומר בעצמו עותק של הנתונים כל יום, מ-14 הימים האחרונים. אפשר גם להוריד עותק למכשיר הזה.</p>
+          <a class="button" href="/api/backup" download><span class="i" data-icon="download"></span>הורדת גיבוי של הנתונים</a>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="logOut"></span><h2>יציאה</h2></div>
+          <button type="button" id="logout-btn"><span class="i" data-icon="logOut"></span>התנתקות</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="person-dialog">
+      <form id="person-form" novalidate>
+        <div class="dialog-head">
+          <span class="panel-icon" data-icon="user"></span>
+          <h2 id="person-title"></h2>
+          <button type="button" class="icon-btn ghost" data-close aria-label="סגירה"><span class="i" data-icon="x"></span></button>
+        </div>
+        <div class="dialog-body">
+        <div class="two-cols">
+          <div><label for="p-first">שם חיבה (השם שקוראים)</label><input id="p-first" maxlength="40" autocomplete="off"></div>
+          <div><label for="p-last" id="p-last-label">שם משפחה</label><input id="p-last" maxlength="40" autocomplete="off"></div>
+        </div>
+        <fieldset class="radio-row" id="p-gender-row">
+          <legend id="p-gender-legend">מין</legend>
+          <label><input type="radio" name="gender" value="female"> <span id="p-female-label">נקבה</span></label>
+          <label><input type="radio" name="gender" value="male"> <span id="p-male-label">זכר</span></label>
+        </fieldset>
+        <label for="p-full">שם מלא (לא חובה – אם שונה משם החיבה)</label>
+        <input id="p-full" maxlength="60" autocomplete="off">
+        <div id="p-maiden-row">
+          <label for="p-maiden">שם נעורים (לא חובה)</label>
+          <input id="p-maiden" maxlength="40" autocomplete="off">
+        </div>
+        <div id="p-parents-row">
+          <label id="p-parents-label" for="p-parents">ההורים</label>
+          <div class="combo">
+            <input id="p-parents" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="p-parents-list" maxlength="80" autocomplete="off" placeholder="להקליד שם, למשל: כהן (ריק – לא ברשימה)">
+            <ul id="p-parents-list" class="combo-list" role="listbox" aria-label="ההורים" hidden></ul>
+          </div>
+        </div>
+        <div id="p-father-row">
+          <label for="p-father">שם האבא (לא חובה – כשהוא לא ברשימה)</label>
+          <input id="p-father" maxlength="60" autocomplete="off">
+        </div>
+        <div id="p-mother-row">
+          <label for="p-mother">שם האמא (לא חובה – כשהיא לא ברשימה)</label>
+          <input id="p-mother" maxlength="60" autocomplete="off">
+        </div>
+        <fieldset>
+          <legend>תאריך לידה עברי (לא חובה)</legend>
+          <div id="p-birth"></div>
+        </fieldset>
+        <div id="p-spouse-section">
+          <fieldset>
+            <legend>תאריך החתונה</legend>
+            <p id="p-spouse-hint" class="muted">שם המשפחה שלמעלה הוא השם מלפני החתונה. אחרי החתונה היא עוברת לשם המשפחה של בעלה, והשם הקודם יישמר בסוגריים.</p>
+            <div id="p-couple-fields"></div>
+          </fieldset>
+          <button type="button" id="p-pick-existing" class="link">כבר ברשימה? לבחירה מהרשימה</button>
+        </div>
+        <label for="p-phone">טלפון (לא חובה)</label>
+        <input id="p-phone" type="tel" maxlength="20" dir="ltr" autocomplete="off">
+        <div id="p-note-row">
+          <label for="p-note">הערה / קרבה (לא חובה)</label>
+          <input id="p-note" maxlength="40" autocomplete="off" placeholder="למשל: אחות, שכנה, חברה">
+        </div>
+        <label class="inline" id="p-deceased-row"><input type="checkbox" id="p-deceased"> ז״ל (במקום יום הולדת – תזכורת ליום השנה)</label>
+        <fieldset id="p-death-row">
+          <legend>תאריך פטירה עברי – ליום השנה (לא חובה)</legend>
+          <div id="p-death"></div>
+        </fieldset>
+        <p class="error" id="person-error" role="alert"></p>
+        </div>
+        <div class="dialog-foot">
+          <button type="submit" class="primary"><span class="i" data-icon="check"></span>שמירה</button>
+          <button type="button" data-close>ביטול</button>
+          <button type="button" id="p-delete" class="danger"><span class="i" data-icon="trash"></span>מחיקה</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="couple-dialog">
+      <form id="couple-form" novalidate>
+        <div class="dialog-head">
+          <span class="panel-icon blue" data-icon="rings"></span>
+          <h2 id="couple-title"></h2>
+          <button type="button" class="icon-btn ghost" data-close aria-label="סגירה"><span class="i" data-icon="x"></span></button>
+        </div>
+        <div class="dialog-body">
+        <div id="c-partner-row">
+          <label id="c-partner-label" for="c-partner">החתן/הכלה</label>
+          <div class="combo">
+            <input id="c-partner" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="c-partner-list" maxlength="80" autocomplete="off" placeholder="להקליד שם, למשל: רחל">
+            <ul id="c-partner-list" class="combo-list" role="listbox" aria-labelledby="c-partner-label" hidden></ul>
+          </div>
+        </div>
+        <div id="c-fields"></div>
+        <p class="error" id="couple-error" role="alert"></p>
+        </div>
+        <div class="dialog-foot">
+          <button type="submit" class="primary"><span class="i" data-icon="check"></span>שמירה</button>
+          <button type="button" data-close>ביטול</button>
+          <button type="button" id="c-delete" class="danger"><span class="i" data-icon="trash"></span>ביטול הקשר הזוגי</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="appointment-dialog">
+      <form id="appointment-form" novalidate>
+        <div class="dialog-head">
+          <span class="panel-icon teal" data-icon="clock"></span>
+          <h2 id="appointment-title"></h2>
+          <button type="button" class="icon-btn ghost" data-close aria-label="סגירה"><span class="i" data-icon="x"></span></button>
+        </div>
+        <div class="dialog-body">
+        <label for="a-title">מה?</label>
+        <input id="a-title" maxlength="60" autocomplete="off" placeholder="למשל: תור לרופא עיניים">
+        <div class="two-cols">
+          <div><label for="a-date">תאריך</label><input id="a-date" type="date"></div>
+          <div><label for="a-time">שעה (לא חובה)</label><input id="a-time" type="time"></div>
+        </div>
+        <label for="a-note">איפה / הערה (לא חובה)</label>
+        <input id="a-note" maxlength="80" autocomplete="off" placeholder="למשל: קופת חולים, להביא הפניה">
+        <p class="muted">תזכורת תקפוץ יום לפני, ושוב בבוקר של אותו יום.</p>
+        <p class="error" id="appointment-error" role="alert"></p>
+        </div>
+        <div class="dialog-foot">
+          <button type="submit" class="primary"><span class="i" data-icon="check"></span>שמירה</button>
+          <button type="button" data-close>ביטול</button>
+          <button type="button" id="a-delete" class="danger"><span class="i" data-icon="trash"></span>מחיקה</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+</body>
+</html>

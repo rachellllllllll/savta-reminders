@@ -1,0 +1,24 @@
+{
+  "name": "savta-reminders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hebrew-date birthday and anniversary reminders with gift / call checklists",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "db:import": "node scripts/import-db.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@hebcal/core": "^5.10.1",
+    "pg": "^8.23.1",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}
