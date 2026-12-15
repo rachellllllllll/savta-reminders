@@ -37,6 +37,16 @@ test('relations are derived from the tree', () => {
   assert.equal(rel.get(noa).label, 'נכדה');
 });
 
+test('family view: generation and branch (the child of mine) of each person', () => {
+  const { db, savta, saba, david, rachel, noa } = buildFamily();
+  const friend = addPerson(db, { firstName: 'מרים', gender: 'female', note: 'חברה' }, CURRENT);
+  const view = familyView(db, new HDate(1, months.TEVET, 5787));
+  const of = (id) => view.people.find((p) => p.id === id);
+  const ids = [savta, saba, david, rachel, noa, friend];
+  assert.deepEqual(ids.map((id) => of(id).generation), [0, 0, 1, 1, 2, null]);
+  assert.deepEqual(ids.map((id) => of(id).branchId), [null, null, david, david, david, null]);
+});
+
 test('wife takes the husband surname, maiden name kept; shared couple name', () => {
   const { db, rachel } = buildFamily();
   const view = familyView(db, new HDate(1, months.TEVET, 5787));
@@ -212,6 +222,51 @@ test('prayer name: the full name with the mother\'s full name', () => {
   const after = familyView(db, new HDate(1, months.TEVET, CURRENT)).people;
   assert.equal(after.find((p) => p.id === rachel).prayerName, 'שרה רחל בת מרים');
   assert.equal(after.find((p) => p.id === son).prayerName, 'אברהם בנימין בן שרה רחל');
+});
+
+test('prayer name of a deceased person: with the father\'s name', () => {
+  const { db, david, rachel } = buildFamily();
+  updatePerson(db, david, { firstName: 'דוד', fullName: 'יהודה דוד', lastName: 'לוי', gender: 'male' }, CURRENT);
+  const son = addPerson(db, { firstName: 'בנימין', gender: 'male', deceased: true, parentIds: [david, rachel] }, CURRENT);
+  const people = familyView(db, new HDate(1, months.TEVET, CURRENT)).people;
+  assert.equal(people.find((p) => p.id === son).prayerName, 'בנימין בן יהודה דוד');
+  const saba = addPerson(db, { firstName: 'יעקב', gender: 'male', deceased: true, fatherName: 'אברהם', motherName: 'שרה' }, CURRENT);
+  const bubbe = addPerson(db, { firstName: 'חנה', gender: 'female', deceased: true, motherName: 'שרה' }, CURRENT);
+  const after = familyView(db, new HDate(1, months.TEVET, CURRENT)).people;
+  assert.equal(after.find((p) => p.id === saba).prayerName, 'יעקב בן אברהם'); // typed father, not the mother
+  assert.equal(after.find((p) => p.id === bubbe).prayerName, null); // the father is unknown
+});
+
+test('a surname typed late fills the descendants who are still without one', () => {
+  const db = { meId: null, people: [], couples: [], appointments: [], checks: {} };
+  const today = new HDate(1, months.TEVET, CURRENT);
+  const married = { status: 'married', wedding: { hDay: 1, hMonth: 'NISAN', hYear: 5760 } };
+  const savta = addPerson(db, { firstName: 'שרה', lastName: 'כהן', gender: 'female', isMe: true }, CURRENT);
+  const saba = addPerson(db, { firstName: 'משה', gender: 'male', spouse: { partnerId: savta, ...married } }, CURRENT);
+  const son = addPerson(db, { firstName: 'דוד', gender: 'male', parentIds: [savta, saba] }, CURRENT);
+  const sonWife = addPerson(db, { firstName: 'רחל', lastName: 'אבן', gender: 'female', spouse: { partnerId: son, adoptSurname: true, ...married } }, CURRENT);
+  const grandson = addPerson(db, { firstName: 'יוסי', gender: 'male', parentIds: [son, sonWife] }, CURRENT);
+  const daughter = addPerson(db, { firstName: 'מיכל', gender: 'female', parentIds: [savta, saba] }, CURRENT);
+  const son2 = addPerson(db, { firstName: 'אבי', lastName: 'ברק', gender: 'male', spouse: { partnerId: daughter, adoptSurname: true, ...married } }, CURRENT);
+  const granddaughter = addPerson(db, { firstName: 'נועה', gender: 'female', parentIds: [son2, daughter] }, CURRENT);
+  const renamed = addPerson(db, { firstName: 'גיל', lastName: 'שמיר', gender: 'male', parentIds: [savta, saba] }, CURRENT);
+  syncCouples(db, today);
+  const get = (id) => db.people.find((p) => p.id === id);
+  assert.equal(get(daughter).lastName, 'ברק');
+  assert.equal(get(daughter).maidenName, '');
+  assert.equal(get(sonWife).lastName, 'אבן', 'waits for the husband surname');
+
+  updatePerson(db, saba, { firstName: 'משה', lastName: 'לוי', gender: 'male' }, CURRENT);
+  syncCouples(db, today);
+  assert.equal(get(savta).lastName, 'כהן', 'a wife with her own surname is left alone');
+  assert.equal(get(son).lastName, 'לוי');
+  assert.equal(get(grandson).lastName, 'לוי');
+  assert.equal(get(sonWife).lastName, 'לוי');
+  assert.equal(get(sonWife).maidenName, 'אבן');
+  assert.equal(get(daughter).lastName, 'ברק');
+  assert.equal(get(daughter).maidenName, 'לוי');
+  assert.equal(get(granddaughter).lastName, 'ברק');
+  assert.equal(get(renamed).lastName, 'שמיר', 'a surname that was typed is kept');
 });
 
 test('a person cannot be their own ancestor', () => {

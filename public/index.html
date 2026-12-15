@@ -119,11 +119,21 @@
           <p>מתחילים ממך ומבעלך, ואז מוסיפים את הילדים, החתנים והכלות, הנכדים והנינים.</p>
           <button type="button" id="add-me-btn" class="primary wide"><span class="i" data-icon="userPlus"></span>להתחיל – הוספת הפרטים שלי</button>
         </div>
-        <div class="search" id="family-search-wrap">
-          <span class="i" data-icon="search"></span>
-          <input id="family-search" type="search" placeholder="חיפוש לפי שם..." aria-label="חיפוש לפי שם">
+        <div class="family-bar" id="family-bar">
+          <div class="search">
+            <span class="i" data-icon="search"></span>
+            <input id="family-search" type="search" placeholder="חיפוש לפי שם..." aria-label="חיפוש לפי שם">
+          </div>
+          <div class="view-switch" id="family-view-switch" role="group" aria-label="איך להציג את המשפחה">
+            <button type="button" data-view="tree" aria-pressed="true"><span class="i" data-icon="users"></span>עץ</button>
+            <button type="button" data-view="table" aria-pressed="false"><span class="i" data-icon="table"></span>טבלה</button>
+          </div>
         </div>
         <div id="family-tree"></div>
+        <div id="family-table-view" hidden>
+          <div id="family-filters" class="table-filters"></div>
+          <div id="family-table-box"></div>
+        </div>
         <button type="button" id="add-other-btn" class="wide dashed"><span class="i" data-icon="userPlus"></span>הוספת אדם שלא בעץ (אחות, חברה...)</button>
       </section>
 
@@ -221,17 +231,17 @@
           <p>השרת שומר בעצמו עותק של הנתונים כל יום, מ-14 הימים האחרונים. אפשר גם להוריד עותק למכשיר הזה.</p>
           <a class="button" href="/api/backup" download><span class="i" data-icon="download"></span>הורדת גיבוי של הנתונים</a>
         </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-icon" data-icon="logOut"></span><h2>החשבון</h2></div>
+          <p id="account-label"></p>
+          <button type="button" id="logout-btn"><span class="i" data-icon="logOut"></span>התנתקות</button>
+        </div>
         <div class="panel" id="history-panel" hidden>
           <div class="panel-head"><span class="panel-icon" data-icon="history"></span><h2>היסטוריית שינויים</h2></div>
           <p class="muted">מי שינה מה ומתי, ב-500 השינויים האחרונים (עד שנה אחורה). רק מנהלים רואים את זה.</p>
           <p id="history-message" role="status"></p>
           <ul id="history-list" class="history-list"></ul>
           <button type="button" id="history-more" class="wide dashed" hidden>הצגת שינויים קודמים</button>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-icon" data-icon="logOut"></span><h2>החשבון</h2></div>
-          <p id="account-label"></p>
-          <button type="button" id="logout-btn"><span class="i" data-icon="logOut"></span>התנתקות</button>
         </div>
       </section>
     </main>
@@ -244,6 +254,10 @@
           <button type="button" class="icon-btn ghost" data-close aria-label="סגירה"><span class="i" data-icon="x"></span></button>
         </div>
         <div class="dialog-body">
+        <div class="banner soft" id="p-pick-existing-row">
+          <span id="p-pick-existing-text">כבר ברשימה?</span>
+          <button type="button" id="p-pick-existing">לבחירה מהרשימה</button>
+        </div>
         <div class="two-cols">
           <div><label for="p-first">שם חיבה (השם שקוראים)</label><input id="p-first" maxlength="40" autocomplete="off"></div>
           <div><label for="p-last" id="p-last-label">שם משפחה</label><input id="p-last" maxlength="40" autocomplete="off"></div>
@@ -256,23 +270,26 @@
         <label for="p-full">שם מלא (לא חובה – אם שונה משם החיבה)</label>
         <input id="p-full" maxlength="60" autocomplete="off">
         <div id="p-maiden-row">
-          <label for="p-maiden">שם נעורים (לא חובה)</label>
+          <label for="p-maiden">שם נעורים – שם המשפחה מלפני החתונה (לא חובה)</label>
           <input id="p-maiden" maxlength="40" autocomplete="off">
         </div>
         <div id="p-parents-row">
-          <label id="p-parents-label" for="p-parents">ההורים</label>
+          <label id="p-parents-label" for="p-parents">ההורים (לא חובה)</label>
           <div class="combo">
-            <input id="p-parents" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="p-parents-list" maxlength="80" autocomplete="off" placeholder="להקליד שם, למשל: כהן (ריק – לא ברשימה)">
+            <input id="p-parents" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="p-parents-list" maxlength="80" autocomplete="off" placeholder="להקליד ולבחור, למשל: משה ושרה לוי">
             <ul id="p-parents-list" class="combo-list" role="listbox" aria-label="ההורים" hidden></ul>
           </div>
         </div>
-        <div id="p-father-row">
-          <label for="p-father">שם האבא (לא חובה – כשהוא לא ברשימה)</label>
-          <input id="p-father" maxlength="60" autocomplete="off">
-        </div>
-        <div id="p-mother-row">
-          <label for="p-mother">שם האמא (לא חובה – כשהיא לא ברשימה)</label>
-          <input id="p-mother" maxlength="60" autocomplete="off">
+        <button type="button" id="p-parent-names-btn" class="link">ההורים לא ברשימה? לכתוב את השמות</button>
+        <div class="two-cols">
+          <div id="p-father-row">
+            <label for="p-father">שם האבא (לא חובה)</label>
+            <input id="p-father" maxlength="60" autocomplete="off" placeholder="למשל: משה">
+          </div>
+          <div id="p-mother-row">
+            <label for="p-mother">שם האמא (לא חובה)</label>
+            <input id="p-mother" maxlength="60" autocomplete="off" placeholder="למשל: שרה">
+          </div>
         </div>
         <fieldset>
           <legend>תאריך לידה עברי (לא חובה)</legend>
@@ -281,10 +298,8 @@
         <div id="p-spouse-section">
           <fieldset>
             <legend>תאריך החתונה</legend>
-            <p id="p-spouse-hint" class="muted">שם המשפחה שלמעלה הוא השם מלפני החתונה. אחרי החתונה היא עוברת לשם המשפחה של בעלה, והשם הקודם יישמר בסוגריים.</p>
             <div id="p-couple-fields"></div>
           </fieldset>
-          <button type="button" id="p-pick-existing" class="link">כבר ברשימה? לבחירה מהרשימה</button>
         </div>
         <label for="p-phone">טלפון (לא חובה)</label>
         <input id="p-phone" type="tel" maxlength="20" dir="ltr" autocomplete="off">

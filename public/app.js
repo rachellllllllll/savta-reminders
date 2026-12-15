@@ -11,6 +11,8 @@ const state = {
   coupleDialog: null,
   appointmentId: null,
   forms: null,
+  familyView: 'tree',
+  table: { sort: 'relation', dir: 1, filter: 'all', generation: 'all', gender: 'all', status: 'all', ageMin: '', ageMax: '', complete: false, open: false },
 };
 
 /** Builds DOM nodes; children strings become text nodes (never parsed as HTML). */
@@ -56,6 +58,8 @@ const ICONS = {
   chevronRight: ['m9 18 6-6-6-6'],
   chevronLeft: ['m15 18-6-6 6-6'],
   chevronDown: ['m6 9 6 6 6-6'],
+  chevronUp: ['m18 15-6-6-6 6'],
+  table: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 9h18', 'M3 15h18', 'M12 3v18'],
   search: [circle(11, 11, 8), 'm21 21-4.3-4.3'],
   x: ['M18 6 6 18', 'm6 6 12 12'],
   trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'],
@@ -279,6 +283,7 @@ function flash(node) {
 /** From a reminder (or a calendar day) to the person / couple in the family tree. */
 function showInTree({ personId, coupleId }) {
   $('family-search').value = '';
+  state.familyView = 'tree';
   state.revealInTree = { personId, coupleId };
   switchTab('family');
 }
@@ -684,10 +689,15 @@ async function loadFamily() {
 function renderFamily() {
   const empty = state.family.people.length === 0;
   $('family-empty').hidden = !empty;
-  $('family-search-wrap').hidden = empty;
+  $('family-bar').hidden = empty;
   $('add-other-btn').hidden = empty;
+  const table = state.familyView === 'table' && !empty;
+  $('family-view-switch').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.familyView)));
+  $('family-tree').hidden = table;
+  $('family-table-view').hidden = !table;
   const query = $('family-search').value.trim().toLowerCase();
-  $('family-tree').replaceChildren(...(query ? searchResults(query) : treeNodes()));
+  if (table) renderTable(query);
+  else $('family-tree').replaceChildren(...(query ? searchResults(query) : treeNodes()));
   if (state.revealInTree && state.tab === 'family') {
     revealInTree(state.revealInTree);
     state.revealInTree = null;
@@ -718,7 +728,7 @@ function weddingLine(c) {
 
 const ageText = (p) => (p.age ? `${p.gender === 'female' ? 'בת' : p.gender === 'male' ? 'בן' : 'גיל'} ${p.age}` : null);
 
-/** "שם מלא: אברהם בנימין בן שרה רחל" when the mother is known, otherwise just the full name (if any). */
+/** "שם מלא: אברהם בנימין בן שרה רחל" when the mother is known (the father for a deceased), otherwise just the full name (if any). */
 function nameLine(p) {
   const name = p.prayerName || p.fullName;
   return name ? infoRow('user', `שם מלא: ${name}`) : null;
@@ -766,10 +776,23 @@ function coupleUnit(c, members) {
         editButton(`עריכת פרטי החתונה של ${c.name}`, () => openCoupleDialog({ couple: c })))));
 }
 
-const kidCount = (kids) => {
-  if (kids.length > 1) return `${kids.length} ילדים`;
-  return kids[0].gender === 'female' ? 'ילדה אחת' : 'ילד אחד';
-};
+// [plural, one male, one female] per generation below the couple
+const GENERATIONS = [['ילדים', 'ילד אחד', 'ילדה אחת'], ['נכדים', 'נכד אחד', 'נכדה אחת'], ['נינים', 'נין אחד', 'נינה אחת']];
+
+/** "4 ילדים · 17 נכדים · 5 נינים": direct descendants of the given parents, each counted once, empty generations skipped. */
+function descendantsText(people, parentIds) {
+  const seen = new Set(parentIds);
+  let parents = new Set(parentIds);
+  const parts = [];
+  for (const [many, oneMale, oneFemale] of GENERATIONS) {
+    const gen = people.filter((k) => !seen.has(k.id) && k.parentIds.some((id) => parents.has(id)));
+    if (!gen.length) break;
+    gen.forEach((k) => seen.add(k.id));
+    parts.push(gen.length > 1 ? `${gen.length} ${many}` : gen[0].gender === 'female' ? oneFemale : oneMale);
+    parents = new Set(gen.map((k) => k.id));
+  }
+  return parts.join(' · ');
+}
 
 /** Tree from "me" down: each couple as one node (or a single person), then the children of all of them. */
 function treeNodes() {
@@ -805,6 +828,7 @@ function treeNodes() {
 
     const asCouple = myCouples.length === 1;
     const badge = p.id === meId && partners.length ? 'אנחנו' : p.relation;
+    const descendants = descendantsText(people, parentIds);
     const summary = el('summary', {},
       icon('chevronLeft', 'icon chev'),
       el('span', { class: 'avatars' }, avatar(p), asCouple ? avatar(partners[0]) : null),
@@ -812,7 +836,7 @@ function treeNodes() {
         el('span', { class: 'tree-name' }, asCouple ? myCouples[0].name : p.displayName),
         badge ? el('span', { class: 'badge' }, badge) : null),
       partners.length > 1 ? el('span', { class: 'tree-extra' }, `+ ${partners.map((q) => q.firstName).join(', ')}`) : null,
-      kids.length ? el('span', { class: 'tree-extra' }, icon('users'), kidCount(kids)) : null);
+      descendants ? el('span', { class: 'tree-extra' }, icon('users'), descendants) : null);
     const details = el('details', { class: 'tree-node', open: state.openNodes.has(p.id) }, summary, body);
     details.addEventListener('toggle', () => (details.open ? state.openNodes.add(p.id) : state.openNodes.delete(p.id)));
     return details;
@@ -822,20 +846,298 @@ function treeNodes() {
   if (byId.has(meId)) nodes.push(node(byId.get(meId)));
   const rest = people.filter((p) => !placed.has(p.id)).sort(byName);
   const others = [];
+  // a root has no parents still to be drawn - nor does any partner of theirs (a spouse married into
+  // a family must wait for that family, or the couple would be drawn beside the parents, not under them)
+  const hasPendingParent = (q) => q.parentIds.some((id) => byId.has(id) && !placed.has(id));
+  const isRoot = (p) => ![p, ...couples.filter((c) => c.partnerIds.includes(p.id)).map((c) => partnerOf(c, p.id))]
+    .some((q) => q && hasPendingParent(q));
   for (const p of rest) {
-    if (!placed.has(p.id) && !p.parentIds.some((id) => byId.has(id) && !placed.has(id))) others.push(node(p));
+    if (!placed.has(p.id) && isRoot(p)) others.push(node(p));
   }
   for (const p of rest) if (!placed.has(p.id)) others.push(node(p));
   if (others.length) nodes.push(el('h2', { class: 'section-title' }, icon('users'), meId ? 'אנשים נוספים' : 'המשפחה'), ...others);
   return nodes;
 }
 
+const matchesQuery = (p, query) => `${p.displayName} ${p.fullName || ''} ${p.relation || ''}`.toLowerCase().includes(query);
+
 function searchResults(query) {
-  const matches = state.family.people
-    .filter((p) => `${p.displayName} ${p.fullName || ''} ${p.relation || ''}`.toLowerCase().includes(query))
-    .sort(byName);
+  const matches = state.family.people.filter((p) => matchesQuery(p, query)).sort(byName);
   if (!matches.length) return [el('p', { class: 'empty' }, icon('search'), 'לא נמצא אף אחד בשם הזה')];
   return [el('div', { class: 'results' }, ...matches.map((p) => personBox(p, false)))];
+}
+
+// ---------- family table ----------
+
+const FAMILY_VIEW = 'familyView';
+const GENERATION_NAMES = ['אנחנו', 'ילדים, חתנים וכלות', 'נכדים ובני זוגם', 'נינים ובני זוגם'];
+const generationKey = (p) => (p.generation === null ? 'none' : String(p.generation));
+const generationName = (key) => (key === 'none' ? 'מחוץ לעץ' : GENERATION_NAMES[key] || `דור ${Number(key) + 1}`);
+
+/**
+ * What is still missing for a person: a deceased one needs a date of death (for the yahrzeit) rather than a phone,
+ * and a phone is expected only once married (or from someone who is not a child in the family, e.g. a sister or a friend).
+ */
+function missingOf(p, couples) {
+  const missing = new Set();
+  if (!p.birth) missing.add('birth');
+  else if (!p.birth.hYear) missing.add('birthYear');
+  if (p.deceased && !p.death) missing.add('death');
+  const phoneExpected = couples.some(({ c }) => c.married) || !p.parentIds.length;
+  if (!p.deceased && !p.phone && phoneExpected) missing.add('phone');
+  if (couples.some(({ c }) => !c.wedding)) missing.add('wedding');
+  return missing;
+}
+
+/** [key, chip label, test] – the "what is missing" chips; 'all' (no chip) shows everyone */
+const TABLE_FILTERS = [
+  ['missing', 'כל מה שחסר', (r) => r.missing.size > 0],
+  ['birth', 'תאריך לידה', (r) => r.missing.has('birth')],
+  ['birthYear', 'שנת לידה', (r) => r.missing.has('birthYear')],
+  ['phone', 'טלפון', (r) => r.missing.has('phone')],
+  ['wedding', 'תאריך חתונה', (r) => r.missing.has('wedding')],
+  ['death', 'תאריך פטירה', (r) => r.missing.has('death')],
+];
+
+/** A quiet "+ add" in the cell, only while completing details; it turns amber when its "what is missing" chip is on. */
+const missingButton = (key, label, aria, onclick) => (state.table.complete
+  ? el('button', { type: 'button', class: 'missing', 'data-missing': key, 'aria-label': aria, onclick }, icon('plus'), label)
+  : null);
+
+function nameCell({ p }) {
+  return el('div', {},
+    el('button', { type: 'button', class: 'name-btn', title: `עריכת ${p.displayName}`, onclick: () => openPersonDialog({ person: p }) },
+      avatar(p), el('span', { class: 'name-text' }, p.displayName)),
+    p.deceased && !p.death
+      ? missingButton('death', 'תאריך פטירה', `הוספת תאריך פטירה ל${p.displayName}`, () => openPersonDialog({ person: p, focusDeath: true }))
+      : null);
+}
+
+function birthCell({ p }) {
+  const edit = () => openPersonDialog({ person: p, focusBirth: true });
+  if (!p.birth) return missingButton('birth', 'הוספה', `הוספת תאריך לידה ל${p.displayName}`, edit);
+  return el('div', {},
+    el('div', {},
+      el('button', { type: 'button', class: 'cell-link', title: `עריכת תאריך הלידה של ${p.displayName}`, onclick: edit }, p.birthLabel),
+      ' ', p.birth.hYear ? null : missingButton('birthYear', 'שנה', `הוספת שנת הלידה של ${p.displayName}`, edit)),
+    p.next ? el('div', { class: 'sub' }, whenText(p.next.daysUntil)) : null);
+}
+
+function weddingCell({ p, couples }) {
+  if (!couples.length) return null;
+  return el('div', {}, ...couples.map(({ c, partner }) => {
+    const edit = () => openCoupleDialog({ couple: c });
+    const who = c.married ? `עם ${partner.firstName}` : `${p.gender === 'female' ? 'מאורסת' : 'מאורס'} ל${partner.firstName}`;
+    if (!c.wedding) return el('div', {}, `${who} `, missingButton('wedding', 'תאריך', `הוספת תאריך חתונה ל${c.name}`, edit));
+    return el('div', {},
+      `${who} · `,
+      el('button', { type: 'button', class: 'cell-link', title: `עריכת תאריך החתונה של ${c.name}`, onclick: edit }, c.weddingLabel),
+      c.next ? el('div', { class: 'sub' }, whenText(c.next.daysUntil)) : null);
+  }));
+}
+
+function phoneCell({ p, missing }) {
+  if (p.phone) {
+    return el('a', { class: 'phone-link', href: telHref(p.phone), title: `התקשרות ל${p.displayName}` },
+      icon('phone'), el('span', { dir: 'ltr' }, p.phone));
+  }
+  if (!missing.has('phone')) return null;
+  return missingButton('phone', 'הוספה', `הוספת טלפון ל${p.displayName}`, () => openPersonDialog({ person: p, focusPhone: true }));
+}
+
+const soonest = (days) => (days.some((d) => d != null) ? Math.min(...days.filter((d) => d != null)) : null);
+
+const isMarried = (r) => r.couples.some(({ c }) => c.married);
+/**
+ * Two segmented switches (הכל / one of a pair), combined – e.g. "נשים" + "נשואים" to invite
+ * the married women, or "רווקים" with the age range. [state key, group label, [[value, label, test], [value, label, test]]]
+ */
+const WHO_FILTERS = [
+  ['gender', 'גברים או נשים', [['male', 'גברים', (r) => r.p.gender === 'male'], ['female', 'נשים', (r) => r.p.gender === 'female']]],
+  ['status', 'נשואים או רווקים', [['married', 'נשואים', isMarried], ['single', 'רווקים', (r) => !isMarried(r)]]],
+];
+const whoMatches = (r, t) => WHO_FILTERS.every(([key, , options]) => {
+  const option = options.find(([value]) => value === t[key]);
+  return !option || option[2](r);
+});
+
+/** '' = no bound; someone without a known age is left out once a bound is set. */
+function inAgeRange(r, { ageMin, ageMax }) {
+  if (ageMin === '' && ageMax === '') return true;
+  if (r.p.age == null) return false;
+  return (ageMin === '' || r.p.age >= Number(ageMin)) && (ageMax === '' || r.p.age <= Number(ageMax));
+}
+
+/** value: what the column sorts by (null = empty, always last); cell: its content (null = empty). */
+const TABLE_COLUMNS = [
+  { key: 'name', label: 'שם', sortLabel: 'שם', value: (r) => r.p.displayName, cell: nameCell },
+  { key: 'relation', label: 'קשר', sortLabel: 'קשר משפחתי', value: (r) => r.p.generation, cell: (r) => r.p.relation || null },
+  { key: 'age', label: 'גיל', sortLabel: 'גיל', value: (r) => r.p.age, cell: (r) => (r.p.age == null ? null : String(r.p.age)) },
+  { key: 'birth', label: 'יום הולדת', sortLabel: 'יום הולדת קרוב', value: (r) => r.p.next?.daysUntil, cell: birthCell },
+  { key: 'wedding', label: 'חתונה', sortLabel: 'יום נישואין קרוב', value: (r) => soonest(r.couples.map(({ c }) => c.next?.daysUntil)), cell: weddingCell },
+  { key: 'phone', label: 'טלפון', sortLabel: 'טלפון', value: (r) => r.p.phone || null, cell: phoneCell },
+  { key: 'email', label: 'אימייל', sortLabel: 'אימייל', admin: true, value: (r) => r.p.email || null, cell: (r) => r.p.email || null },
+];
+
+function tableRows() {
+  const { people, couples } = state.family;
+  const byId = new Map(people.map((p) => [p.id, p]));
+  return people.map((p) => {
+    const mine = couples.filter((c) => c.partnerIds.includes(p.id))
+      .map((c) => ({ c, partner: byId.get(c.partnerIds.find((x) => x !== p.id)) }))
+      .filter((x) => x.partner);
+    return { p, couples: mine, missing: missingOf(p, mine), branch: byId.get(p.branchId) };
+  });
+}
+
+/** Empty values last in both directions; ties by branch (the child of mine), then by name. */
+function compareRows(column, dir) {
+  const branchName = (r) => r.branch?.displayName || '';
+  return (a, b) => {
+    const x = column.value(a);
+    const y = column.value(b);
+    let diff = (x == null) - (y == null);
+    if (!diff && x != null) diff = (typeof x === 'string' ? x.localeCompare(y, 'he') : x - y) * dir;
+    return diff || branchName(a).localeCompare(branchName(b), 'he') || byName(a.p, b.p);
+  };
+}
+
+function setTable(change) {
+  Object.assign(state.table, change);
+  renderFamily();
+}
+
+const sortTable = (key) => setTable(state.table.sort === key ? { dir: -state.table.dir } : { sort: key, dir: 1 });
+
+function clearTableFilters() {
+  $('family-search').value = '';
+  setTable({ filter: 'all', generation: 'all', gender: 'all', status: 'all', ageMin: '', ageMax: '' });
+  $('family-search').focus();
+}
+
+const clearButton = () => button('ניקוי הסינון', clearTableFilters, { cls: 'ghost clear-filters', icon: 'x' });
+
+/** "גיל [מ־]–[עד]": typed numbers, applied as they are typed. */
+function ageFilter() {
+  const box = (key, placeholder, aria) => el('input', {
+    type: 'text', inputmode: 'numeric', maxlength: '3', class: 'age-input', placeholder, 'aria-label': aria,
+    'data-focus-key': `age-${key}`, value: state.table[key],
+    oninput: (e) => setTable({ [key]: e.target.value.replace(/\D/g, '') }),
+  });
+  return el('span', { class: 'age-filter', role: 'group', 'aria-label': 'טווח גילאים' },
+    'גיל', box('ageMin', 'מ־', 'מגיל'), '–', box('ageMax', 'עד', 'עד גיל'));
+}
+
+/** A segmented switch per pair: "הכל" or one of the two, so it is always visible what is chosen. */
+const whoChips = ([key, label, options]) => el('span', { class: 'segmented', role: 'group', 'aria-label': label },
+  ...[['all', 'הכל'], ...options].map(([value, text]) => el('button', {
+    type: 'button', class: value === 'all' ? 'all' : null, 'aria-pressed': String(state.table[key] === value),
+    'data-focus-key': `who-${key}-${value}`, onclick: () => setTable({ [key]: value }),
+  }, text)));
+
+function tableSelect(key, aria, options, cls) {
+  const select = el('select', {
+    class: cls, 'aria-label': aria, 'data-focus-key': `select-${key}`,
+    onchange: () => setTable(key === 'sort' ? { sort: select.value, dir: 1 } : { [key]: select.value }),
+  }, ...options.map(([value, label]) => el('option', { value }, label)));
+  select.value = state.table[key];
+  return select;
+}
+
+/**
+ * Row 1 – who is shown: generation, gender / married and age, the sort for phones (no headers there) and how many.
+ * Row 2 – the "complete details" switch; while it is on, toggle chips filter by what is missing.
+ */
+function tableFilters(rows, base, columns, shownCount, total, filtered) {
+  const t = state.table;
+  const incomplete = base.filter(TABLE_FILTERS[0][2]).length;
+  const completeToggle = el('button', {
+    type: 'button', class: 'filter-chip complete-toggle', 'aria-pressed': String(t.complete), 'data-focus-key': 'complete',
+    title: 'מציג מה חסר אצל כל אחד, עם כפתור הוספה',
+    onclick: () => setTable(t.complete ? { complete: false, filter: 'all' } : { complete: true }),
+  }, icon('pencil'), 'השלמת פרטים', el('span', { class: 'count' }, String(incomplete)));
+  const chips = TABLE_FILTERS.map(([key, label, test]) => {
+    const count = base.filter(test).length;
+    if (!count && key !== t.filter) return null;
+    return el('button', {
+      type: 'button', class: 'filter-chip', 'aria-pressed': String(key === t.filter),
+      'data-focus-key': `filter-${key}`, onclick: () => setTable({ filter: key === t.filter ? 'all' : key }),
+    }, label, el('span', { class: 'count' }, String(count)));
+  }).filter(Boolean);
+  const gens = [...new Set(rows.map((r) => generationKey(r.p)))].sort((a, b) => (a === 'none') - (b === 'none') || a - b);
+  // on phones the "who" filters fold behind one button (with how many are on), so the list starts higher
+  const active = [t.generation !== 'all', t.gender !== 'all', t.status !== 'all', t.ageMin !== '' || t.ageMax !== ''].filter(Boolean).length;
+  const openToggle = el('button', {
+    type: 'button', class: 'filter-chip people-toggle filters-toggle', 'aria-expanded': String(t.open), 'aria-controls': 'who-filters',
+    'data-focus-key': 'open', onclick: () => setTable({ open: !t.open }),
+  }, icon('sliders'), 'סינון', active ? el('span', { class: 'count' }, String(active)) : null);
+  return [
+    el('div', { class: 'filter-row' },
+      openToggle,
+      el('span', { class: t.open ? 'filter-group' : 'filter-group closed', id: 'who-filters' },
+        gens.length > 1 ? tableSelect('generation', 'דור', [['all', 'כל הדורות'], ...gens.map((g) => [g, generationName(g)])]) : null,
+        ...WHO_FILTERS.map(whoChips),
+        ageFilter()),
+      tableSelect('sort', 'מיון', columns.map((c) => [c.key, `מיון: ${c.sortLabel}`]), 'sort-select'),
+      el('span', { class: 'table-count' }, filtered ? `${shownCount} מתוך ${total}` : `${total} אנשים`),
+      filtered ? clearButton() : null),
+    el('div', { class: 'filter-row' },
+      completeToggle,
+      t.complete ? el('span', { class: 'filter-row', role: 'group', 'aria-labelledby': 'missing-label' },
+        el('span', { class: 'filter-label', id: 'missing-label' }, 'מה חסר:'),
+        ...(chips.length ? chips : [el('span', { class: 'all-done' }, icon('check'), 'כל הפרטים מלאים')])) : null),
+  ];
+}
+
+function familyTable(shown, columns) {
+  const t = state.table;
+  const head = el('tr', {}, ...columns.map((c) => {
+    const active = c.key === t.sort;
+    return el('th', { scope: 'col', 'aria-sort': active ? (t.dir > 0 ? 'ascending' : 'descending') : null },
+      el('button', { type: 'button', class: 'sort-btn', 'data-focus-key': `sort-${c.key}`, onclick: () => sortTable(c.key) },
+        c.label, active ? icon(t.dir > 0 ? 'chevronUp' : 'chevronDown') : null));
+  }));
+  const body = shown.map((r) => el('tr', { class: r.p.deceased ? 'deceased' : null },
+    ...columns.map((c) => {
+      const content = c.cell(r);
+      return el('td', { 'data-label': c.label, class: !content ? 'none' : c.key === 'name' ? 'name-cell' : null }, content || '—');
+    })));
+  return el('div', { class: 'table-scroll' },
+    el('table', { class: 'family-table', 'aria-label': 'כל המשפחה', 'data-filter': t.filter }, el('thead', {}, head), el('tbody', {}, ...body)));
+}
+
+/** Everyone alive in one sortable table, filtered by the search, generation, gender / married, age and what is missing. */
+function renderTable(query) {
+  const t = state.table;
+  const rows = tableRows();
+  // a generation that is gone (e.g. its people were deleted) shows everyone again
+  if (t.generation !== 'all' && !rows.some((r) => generationKey(r.p) === t.generation)) t.generation = 'all';
+  // the deceased matter only for the yahrzeit (its reminder and the tree), so the table leaves them out –
+  // except while completing details, when their date of death is missing
+  const visible = (r) => !r.p.deceased || (t.complete && r.missing.has('death'));
+  const total = rows.filter((r) => !r.p.deceased).length;
+  const base = rows.filter((r) => visible(r)
+    && (!query || matchesQuery(r.p, query))
+    && (t.generation === 'all' || generationKey(r.p) === t.generation)
+    && whoMatches(r, t) && inAgeRange(r, t));
+  const filter = TABLE_FILTERS.find(([key]) => key === t.filter);
+  if (!filter) t.filter = 'all';
+  const columns = TABLE_COLUMNS.filter((c) => !c.admin || state.meta.user.admin);
+  const column = columns.find((c) => c.key === t.sort) || columns[0];
+  const shown = (filter ? base.filter(filter[2]) : base).sort(compareRows(column, t.dir));
+  const filtered = Boolean(query) || t.filter !== 'all' || t.generation !== 'all'
+    || t.gender !== 'all' || t.status !== 'all' || t.ageMin !== '' || t.ageMax !== '';
+  // the filters are drawn again, so the control that was used keeps the focus (and a typed age its caret)
+  const focused = document.activeElement?.dataset?.focusKey;
+  $('family-filters').replaceChildren(...tableFilters(rows, base, columns, shown.length, total, filtered));
+  $('family-table-box').replaceChildren(shown.length
+    ? familyTable(shown, columns)
+    : el('p', { class: 'empty' }, icon('search'), el('span', {}, 'אין אף אחד שמתאים לסינון הזה'), clearButton()));
+  const target = focused && document.querySelector(`[data-focus-key="${focused}"]`);
+  if (target) {
+    target.focus();
+    if (target.tagName === 'INPUT') target.setSelectionRange(target.value.length, target.value.length);
+  }
 }
 
 // ---------- forms ----------
@@ -1107,7 +1409,7 @@ function initCombo(input, list, { choices, empty, onChange = () => {}, onPick = 
 /** "החתן" for a bride, "הכלה" for a groom. */
 const partnerWord = (p) => (p.gender === 'female' ? 'החתן' : p.gender === 'male' ? 'הכלה' : 'החתן/הכלה');
 
-function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe = false, focusBirth = false, focusDeath = false, bornOn = null }) {
+function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe = false, focusBirth = false, focusDeath = false, focusPhone = false, bornOn = null }) {
   const parents = parentIds.map((id) => state.family.people.find((p) => p.id === id)).filter(Boolean);
   const newChild = !person && parents.length > 0;
   // bornOn: a baby added from a calendar day – the parents are picked in the form
@@ -1115,7 +1417,9 @@ function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe
   // a maiden name is asked only for an existing person or someone added on her own:
   // a newborn has none yet, and a new spouse's surname becomes the maiden name after the wedding
   const askMaiden = Boolean(person) || (!spouseOf && !baby);
-  state.dialog = { personId: person?.id || null, spouseOf: spouseOf?.id || null, isMe, askMaiden, bornOn, parentIds: newChild ? parentIds : null };
+  // the parents' names (when they are not in the list) are behind a link, unless already filled in
+  const parentNames = Boolean(person?.fatherName || person?.motherName);
+  state.dialog = { personId: person?.id || null, spouseOf: spouseOf?.id || null, isMe, askMaiden, bornOn, parentIds: newChild ? parentIds : null, parentNames };
   let title = 'הוספת אדם';
   if (person) title = `עריכה: ${person.displayName}`;
   else if (isMe) title = 'מתחילים ממך';
@@ -1156,18 +1460,22 @@ function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe
   // a new child's parents are the couple we came from
   const showParents = !spouseOf && !isMe && !newChild;
   $('p-parents-row').hidden = !showParents;
-  $('p-parents-label').textContent = bornOn ? 'של מי התינוק/ת? (ההורים)' : 'ההורים';
+  $('p-parents-label').textContent = bornOn ? 'של מי התינוק/ת? (ההורים)' : 'ההורים (לא חובה)';
+  $('p-parent-names-btn').textContent = showParents ? 'ההורים לא ברשימה? לכתוב את השמות' : '+ שמות ההורים (לא חובה)';
   if (showParents) parentOptions(person?.id, person ? person.parentIds : parentIds);
   syncSurname();
   $('p-spouse-section').hidden = !spouseOf;
-  if (spouseOf) $('p-pick-existing').textContent = `${partnerWord(spouseOf)} כבר ברשימה? לבחירה מהרשימה`;
+  // asked first, before any typing: maybe the bride / groom is already in the list
+  $('p-pick-existing-row').hidden = !spouseOf;
+  if (spouseOf) $('p-pick-existing-text').textContent = `${partnerWord(spouseOf)} כבר ברשימה?`;
   if (spouseOf) state.forms.personCouple.set(null, { showAdopt: true, married: spouseOf.id === state.family.meId });
   $('p-delete').hidden = !person;
   $('person-error').textContent = '';
   $('person-dialog').showModal();
   const birthField = focusBirth && $('p-birth').querySelector('select, input');
   const deathField = focusDeath && $('p-death').querySelector('select, input');
-  (birthField || deathField || (bornOn ? $('p-parents') : $('p-first'))).focus();
+  const phoneField = focusPhone && $('p-phone');
+  (birthField || deathField || phoneField || (bornOn ? $('p-parents') : $('p-first'))).focus();
 }
 
 /**
@@ -1185,9 +1493,18 @@ function syncSurname() {
   else if (last.readOnly) last.value = '';
   last.readOnly = inherit;
   $('p-last-label').textContent = inherit ? `שם משפחה (כמו של ${from.gender === 'male' ? 'האבא' : 'ההורה'})` : 'שם משפחה';
-  // the parents' names are typed only when they are not in the list (e.g. a bride or groom)
-  $('p-mother-row').hidden = parents.some((p) => p.gender === 'female');
-  $('p-father-row').hidden = parents.some((p) => p.gender === 'male');
+  // the parents' names are typed only when they are not in the list (e.g. a bride or groom),
+  // and only after asking for it (the link), to keep the form short
+  const typing = parents.length > 0 || d.parentNames;
+  $('p-mother-row').hidden = !typing || parents.some((p) => p.gender === 'female');
+  $('p-father-row').hidden = !typing || parents.some((p) => p.gender === 'male');
+  $('p-parent-names-btn').hidden = typing;
+}
+
+function showParentNames() {
+  state.dialog.parentNames = true;
+  syncSurname();
+  $('p-father').focus();
 }
 
 /** The death date (for the yahrzeit) is asked only for someone marked ז״ל. */
@@ -1201,11 +1518,10 @@ function syncAdminField() {
   if ($('p-admin').disabled) $('p-admin').checked = false;
 }
 
-/** A man keeps one surname; only women get a maiden-name field (and the wedding surname hint). */
+/** A man keeps one surname; only women get a maiden-name field. */
 function syncNameFields() {
   const female = $('person-form').querySelector('input[name=gender]:checked')?.value === 'female';
   $('p-maiden-row').hidden = !(state.dialog.askMaiden && female);
-  $('p-spouse-hint').hidden = !female;
 }
 
 async function submitPerson(event) {
@@ -1602,6 +1918,12 @@ function bindEvents() {
     $('cal-title-btn').focus();
   });
   $('family-search').addEventListener('input', renderFamily);
+  state.familyView = localStorage.getItem(FAMILY_VIEW) === 'table' ? 'table' : 'tree';
+  $('family-view-switch').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    state.familyView = b.dataset.view;
+    localStorage.setItem(FAMILY_VIEW, state.familyView);
+    if (state.family) renderFamily();
+  }));
   $('add-me-btn').addEventListener('click', () => openPersonDialog({ isMe: true }));
   $('add-other-btn').addEventListener('click', () => openPersonDialog({}));
   $('person-form').addEventListener('submit', submitPerson);
@@ -1623,6 +1945,7 @@ function bindEvents() {
   $('p-email').addEventListener('input', syncAdminField);
   $('p-delete').addEventListener('click', deletePersonFromDialog);
   $('p-pick-existing').addEventListener('click', pickExistingSpouse);
+  $('p-parent-names-btn').addEventListener('click', showParentNames);
   $('couple-form').addEventListener('submit', submitCouple);
   $('c-delete').addEventListener('click', deleteCoupleFromDialog);
   $('appointment-form').addEventListener('submit', submitAppointment);

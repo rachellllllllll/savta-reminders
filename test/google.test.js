@@ -47,5 +47,5 @@ test('google: an unverified e-mail gives null; a token for another app, expired,
   await assert.rejects(call({ id_token: idToken(validClaims({ iss: 'https://evil.example' })) }), /Unexpected/);
   await assert.rejects(call({ id_token: idToken(validClaims({ exp: 1 })) }), /Unexpected/);
   await assert.rejects(call({}), /no ID token/);
-  await assert.rejects(call({ error: 'invalid_grant' }, 400), /400/);
+  await assert.rejects(call({ error: 'invalid_client', error_description: 'Unauthorized' }, 401), /401 invalid_client – Unauthorized/);
 });

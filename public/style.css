@@ -487,6 +487,87 @@ button.edit-btn .icon, .info-row button.edit-btn .icon { color: inherit; width: 
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .6rem; }
 .results .person-box { margin: 0; }
 
+/* family: tree / table switch */
+.family-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .9rem; }
+.family-bar .search { flex: 1 1 16rem; margin: 0; }
+.view-switch { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 999px; }
+.view-switch button { min-height: 44px; padding: .3rem 1rem; border: none; border-radius: 999px; background: transparent; color: var(--muted); }
+.view-switch button:hover { background: var(--rose-50); color: var(--rose-600); }
+.view-switch button[aria-pressed=true] { background: var(--rose); color: #fff; }
+
+/* family table */
+.table-filters { display: grid; gap: .5rem; margin-bottom: .8rem; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.filter-label { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.all-done { display: inline-flex; align-items: center; gap: .3rem; color: #2f7d4f; font-size: .85rem; }
+button.filter-chip { min-height: 40px; padding: .2rem .5rem .2rem .9rem; border-radius: 999px; font-size: .85rem; background: var(--amber-50); border-color: #f1dca2; color: #6b4a00; }
+button.filter-chip:hover { background: #fff1cc; border-color: #e2b950; }
+button.filter-chip[aria-pressed=true] { background: #8a5a00; border-color: #8a5a00; color: #fff; }
+button.complete-toggle, button.people-toggle { gap: .35rem; padding-inline-start: .8rem; background: var(--surface); border-color: var(--border); color: var(--text); }
+button.complete-toggle[aria-pressed=false]:hover { background: var(--amber-50); border-color: #e2b950; }
+button.complete-toggle .icon { width: 1em; height: 1em; }
+button.people-toggle:hover { background: var(--rose-50); border-color: var(--rose); }
+/* one track per pair, the chosen part filled – reads as "pick one of these", unlike the chips */
+.segmented { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--slate-50); }
+.segmented button { min-height: 36px; padding: .15rem .8rem; border: none; border-radius: 999px; background: none; font-size: .85rem; font-weight: 500; color: var(--text); }
+.segmented button[aria-pressed=false]:hover { background: var(--rose-50); }
+/* "הכל" chosen = a quiet white part; an actual filter = rose, like the other active filters */
+.segmented button[aria-pressed=true] { background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+.segmented button:not(.all)[aria-pressed=true] { background: var(--rose); color: #fff; }
+.age-filter { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); font-size: .9rem; }
+.table-filters .age-filter input.age-input { width: 3.6rem; min-height: 44px; padding: .2rem .4rem; text-align: center; }
+/* the "who" filters sit in the row; on phones they fold behind the "סינון" button */
+.filter-group { display: contents; }
+button.filters-toggle { display: none; }
+button.filters-toggle .icon { width: 1em; height: 1em; }
+button.filters-toggle[aria-expanded=true] { background: var(--rose-50); border-color: var(--rose); }
+.filter-chip .count { min-width: 1.6em; padding: 0 .4em; border-radius: 999px; background: rgba(0, 0, 0, .07); font-size: .8rem; text-align: center; }
+.filter-chip[aria-pressed=true] .count { background: rgba(255, 255, 255, .25); }
+.table-filters select { width: auto; min-height: 44px; padding-block: .2rem; font-size: .9rem; }
+select.sort-select { display: none; }
+.table-count { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
+button.clear-filters { min-height: 40px; font-size: .85rem; }
+.empty button.clear-filters { margin-inline-start: auto; }
+.table-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.family-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.family-table th, .family-table td { padding: .4rem .7rem; text-align: start; vertical-align: top; border-bottom: 1px solid #f0eaec; }
+.family-table th { background: #fcfafb; white-space: nowrap; }
+.family-table tbody tr:last-child td { border-bottom: none; }
+.family-table tbody tr:hover { background: #fffafb; }
+.family-table tr.deceased { color: var(--muted); }
+.family-table td.none { color: #c4b8bd; }
+.family-table td a { color: var(--blue); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.family-table td a:hover { text-decoration: underline; }
+/* the phone calls (an action), so it looks different from the dates, which open their editing */
+.family-table a.phone-link { display: inline-flex; align-items: center; gap: .35rem; }
+.family-table a.phone-link .icon { width: 1em; height: 1em; }
+.family-table .avatar { width: 32px; height: 32px; font-size: .8rem; }
+.family-table .sub { color: var(--muted); font-size: .8rem; }
+/* the name stays in view while the other columns scroll */
+.family-table th:first-child, .family-table td:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
+.family-table th:first-child { background: #fcfafb; }
+button.sort-btn { min-height: 40px; padding: 0; border: none; background: none; color: var(--muted); font-size: .85rem; gap: .2rem; }
+button.sort-btn:hover { background: none; color: var(--rose-600); }
+th[aria-sort] button.sort-btn { color: var(--rose-600); }
+button.name-btn { min-height: 40px; padding: 0; border: none; background: none; justify-content: flex-start; gap: .5rem; font-size: inherit; font-weight: 700; color: inherit; text-align: start; }
+button.name-btn:hover, button.cell-link:hover { background: none; color: var(--rose-600); text-decoration: underline; }
+button.cell-link { display: inline; min-height: 0; padding: .2rem 0; border: none; background: none; font-size: inherit; font-weight: 500; color: inherit; text-align: start; text-decoration: underline dotted #c9bcc1; text-underline-offset: 4px; }
+/* the name opens its editing like the dates, so it gets the same dotted line */
+.family-table .name-text { text-decoration: underline dotted #c9bcc1; text-underline-offset: 4px; }
+.family-table button.name-btn:hover { text-decoration: none; }
+.family-table button.name-btn:hover .name-text { text-decoration: underline; }
+/* a quiet "+ add"; amber only when its "what is missing" chip is on */
+button.missing { min-height: 32px; padding: 0 .6rem; gap: .2rem; border: 1.5px dashed #d9cdd2; border-radius: 999px; background: transparent; color: var(--muted); font-size: .8rem; font-weight: 500; }
+button.missing .icon { width: 1em; height: 1em; }
+button.missing:hover { border-color: var(--rose); background: var(--rose-50); color: var(--rose-600); }
+.family-table[data-filter=missing] button.missing,
+.family-table[data-filter=birth] button[data-missing=birth],
+.family-table[data-filter=birthYear] button[data-missing=birthYear],
+.family-table[data-filter=phone] button[data-missing=phone],
+.family-table[data-filter=wedding] button[data-missing=wedding],
+.family-table[data-filter=death] button[data-missing=death] { border-color: #e2b950; background: var(--amber-50); color: #6b4a00; font-weight: 600; }
+button.missing:hover { background: #fdeec4; border-color: var(--amber); }
+
 /* calendar */
 .cal-card {
   background: var(--surface);
@@ -665,6 +746,25 @@ button.cal-cell:hover { border-color: #d5c3ca; background: #fffafb; }
   .tree-node > summary { gap: .5rem; padding: .5rem .7rem; }
   .tree-extra { flex-basis: 100%; margin-inline-start: 0; }
   .tree-node > summary { flex-wrap: wrap; }
+  /* the family table: a card per person, each value with its column name; sorting from a select */
+  .view-switch { flex: 1 1 100%; }
+  .view-switch button { flex: 1; }
+  select.sort-select { display: block; }
+  .table-filters select { flex: 1 1 8rem; min-width: 0; }
+  button.filters-toggle { display: inline-flex; }
+  .filter-group { display: flex; flex-wrap: wrap; gap: .5rem; flex-basis: 100%; order: 1; }
+  .filter-group.closed { display: none; }
+  .table-count { margin-inline-start: 0; }
+  .filter-label { flex-basis: 100%; }
+  .table-scroll { overflow: visible; background: none; border: none; box-shadow: none; }
+  .family-table, .family-table tbody, .family-table tr { display: block; }
+  .family-table thead { display: none; }
+  .family-table tr { margin-bottom: .6rem; padding: .4rem .8rem .6rem; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+  .family-table tbody tr:hover { background: var(--surface); }
+  .family-table td { display: flex; gap: .6rem; padding: .2rem 0; border: none; }
+  .family-table td::before { content: attr(data-label); flex: 0 0 5.2rem; padding-top: .15rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
+  .family-table td.name-cell { display: block; position: static; margin-bottom: .2rem; }
+  .family-table td.name-cell::before, .family-table td.none { display: none; }
   .cal-card { padding: .7rem .4rem; }
   .cal-grid { gap: 3px; }
   .cal-head .long { display: none; }
