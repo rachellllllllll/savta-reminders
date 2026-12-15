@@ -141,7 +141,8 @@ const byName = (a, b) => a.displayName.localeCompare(b.displayName, 'he');
 // ---------- login / app shell ----------
 
 const LOGIN_ERRORS = {
-  not_member: (email) => `החשבון ${email || ''} לא רשום בעץ המשפחה. אפשר לבקש ממנהל להוסיף את המייל, או להיכנס עם חשבון אחר.`,
+  // \u2066…\u2069 (LRI…PDI) keeps an address like "123@gmail.com" in order inside the Hebrew sentence
+  not_member: (email) => `החשבון ${email ? `\u2066${email}\u2069` : ''} לא רשום בעץ המשפחה. אפשר לבקש ממנהל להוסיף את המייל, או להיכנס עם חשבון אחר.`,
   cancelled: () => 'הכניסה עם Google בוטלה.',
   expired: () => 'הכניסה לקחה יותר מדי זמן, אפשר לנסות שוב.',
   google: () => 'הכניסה עם Google לא הצליחה, אפשר לנסות שוב.',
@@ -874,17 +875,18 @@ const GENERATION_NAMES = ['אנחנו', 'ילדים, חתנים וכלות', 'נ
 const generationKey = (p) => (p.generation === null ? 'none' : String(p.generation));
 const generationName = (key) => (key === 'none' ? 'מחוץ לעץ' : GENERATION_NAMES[key] || `דור ${Number(key) + 1}`);
 
-/**
- * What is still missing for a person: a deceased one needs a date of death (for the yahrzeit) rather than a phone,
- * and a phone is expected only once married (or from someone who is not a child in the family, e.g. a sister or a friend).
- */
+/** A phone (and an email) is expected only once married, or from someone who is not a child in the family (e.g. a sister or a friend). */
+const contactExpected = (p, couples) => couples.some(({ c }) => c.married) || !p.parentIds.length;
+/** A phone / email can still be added (without counting as missing) to anyone living over 17 – e.g. a new email account. */
+const contactOffered = (p, couples) => !p.deceased && (contactExpected(p, couples) || p.age > 17);
+
+/** What is still missing for a person: a deceased one needs a date of death (for the yahrzeit) rather than a phone. */
 function missingOf(p, couples) {
   const missing = new Set();
   if (!p.birth) missing.add('birth');
   else if (!p.birth.hYear) missing.add('birthYear');
   if (p.deceased && !p.death) missing.add('death');
-  const phoneExpected = couples.some(({ c }) => c.married) || !p.parentIds.length;
-  if (!p.deceased && !p.phone && phoneExpected) missing.add('phone');
+  if (!p.deceased && !p.phone && contactExpected(p, couples)) missing.add('phone');
   if (couples.some(({ c }) => !c.wedding)) missing.add('wedding');
   return missing;
 }
@@ -936,13 +938,23 @@ function weddingCell({ p, couples }) {
   }));
 }
 
-function phoneCell({ p, missing }) {
+function phoneCell({ p, couples, missing }) {
   if (p.phone) {
     return el('a', { class: 'phone-link', href: telHref(p.phone), title: `התקשרות ל${p.displayName}` },
       icon('phone'), el('span', { dir: 'ltr' }, p.phone));
   }
-  if (!missing.has('phone')) return null;
-  return missingButton('phone', 'הוספה', `הוספת טלפון ל${p.displayName}`, () => openPersonDialog({ person: p, focusPhone: true }));
+  if (!contactOffered(p, couples)) return null;
+  // only a counted one turns amber with the "what is missing" chips
+  return missingButton(missing.has('phone') ? 'phone' : 'optional', 'הוספה', `הוספת טלפון ל${p.displayName}`,
+    () => openPersonDialog({ person: p, focusPhone: true }));
+}
+
+/** Admins only; an email is optional (only for signing in), so it is offered but never counted as missing. */
+function emailCell({ p, couples }) {
+  // ltr, or an address without letters ("123@gmail.com") is shown reversed in the RTL page
+  if (p.email) return el('span', { dir: 'ltr' }, p.email);
+  if (!contactOffered(p, couples)) return null;
+  return missingButton('optional', 'הוספה', `הוספת אימייל ל${p.displayName}`, () => openPersonDialog({ person: p, focusEmail: true }));
 }
 
 const soonest = (days) => (days.some((d) => d != null) ? Math.min(...days.filter((d) => d != null)) : null);
@@ -976,7 +988,7 @@ const TABLE_COLUMNS = [
   { key: 'birth', label: 'יום הולדת', sortLabel: 'יום הולדת קרוב', value: (r) => r.p.next?.daysUntil, cell: birthCell },
   { key: 'wedding', label: 'חתונה', sortLabel: 'יום נישואין קרוב', value: (r) => soonest(r.couples.map(({ c }) => c.next?.daysUntil)), cell: weddingCell },
   { key: 'phone', label: 'טלפון', sortLabel: 'טלפון', value: (r) => r.p.phone || null, cell: phoneCell },
-  { key: 'email', label: 'אימייל', sortLabel: 'אימייל', admin: true, value: (r) => r.p.email || null, cell: (r) => r.p.email || null },
+  { key: 'email', label: 'אימייל', sortLabel: 'אימייל', admin: true, value: (r) => r.p.email || null, cell: emailCell },
 ];
 
 function tableRows() {
@@ -1409,14 +1421,15 @@ function initCombo(input, list, { choices, empty, onChange = () => {}, onPick = 
 /** "החתן" for a bride, "הכלה" for a groom. */
 const partnerWord = (p) => (p.gender === 'female' ? 'החתן' : p.gender === 'male' ? 'הכלה' : 'החתן/הכלה');
 
-function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe = false, focusBirth = false, focusDeath = false, focusPhone = false, bornOn = null }) {
+function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe = false, focusBirth = false, focusDeath = false, focusPhone = false, focusEmail = false, bornOn = null }) {
   const parents = parentIds.map((id) => state.family.people.find((p) => p.id === id)).filter(Boolean);
   const newChild = !person && parents.length > 0;
   // bornOn: a baby added from a calendar day – the parents are picked in the form
   const baby = newChild || Boolean(bornOn);
-  // a maiden name is asked only for an existing person or someone added on her own:
+  // a maiden name is asked only for a woman who is married (or already has one) or someone added on her own:
   // a newborn has none yet, and a new spouse's surname becomes the maiden name after the wedding
-  const askMaiden = Boolean(person) || (!spouseOf && !baby);
+  const married = Boolean(person) && state.family.couples.some((c) => c.married && c.partnerIds.includes(person.id));
+  const askMaiden = person ? married || Boolean(person.maidenName) : !spouseOf && !baby;
   // the parents' names (when they are not in the list) are behind a link, unless already filled in
   const parentNames = Boolean(person?.fatherName || person?.motherName);
   state.dialog = { personId: person?.id || null, spouseOf: spouseOf?.id || null, isMe, askMaiden, bornOn, parentIds: newChild ? parentIds : null, parentNames };
@@ -1475,7 +1488,8 @@ function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe
   const birthField = focusBirth && $('p-birth').querySelector('select, input');
   const deathField = focusDeath && $('p-death').querySelector('select, input');
   const phoneField = focusPhone && $('p-phone');
-  (birthField || deathField || phoneField || (bornOn ? $('p-parents') : $('p-first'))).focus();
+  const emailField = focusEmail && $('p-email');
+  (birthField || deathField || phoneField || emailField || (bornOn ? $('p-parents') : $('p-first'))).focus();
 }
 
 /**
@@ -1553,7 +1567,17 @@ async function submitPerson(event) {
     if (!picked) throw new Error('יש לבחור את ההורים מהרשימה (או להשאיר ריק אם הם לא ברשימה)');
     if (d.bornOn && !body.parentIds.length) throw new Error('יש לבחור את ההורים של התינוק/ת');
     if (d.personId) {
-      await api('PUT', `/api/people/${encodeURIComponent(d.personId)}`, body);
+      const url = `/api/people/${encodeURIComponent(d.personId)}`;
+      try {
+        await api('PUT', url, body);
+      } catch (err) {
+        // a changed surname: the server asks whether the family that carries it changes too
+        const names = err.data?.surnameFollowers;
+        if (!names) throw err;
+        const list = names.map((n) => `• ${n}`).join('\n');
+        body.renameFamily = confirm(`שם המשפחה השתנה. לעדכן אותו גם אצל:\n${list}\n\n(ביטול = רק אצל ${body.firstName.trim()})`);
+        await api('PUT', url, body);
+      }
     } else {
       const { id } = await api('POST', '/api/people', body);
       if (d.isMe) state.openNodes.add(id);

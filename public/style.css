@@ -560,7 +560,7 @@ button.cell-link { display: inline; min-height: 0; padding: .2rem 0; border: non
 button.missing { min-height: 32px; padding: 0 .6rem; gap: .2rem; border: 1.5px dashed #d9cdd2; border-radius: 999px; background: transparent; color: var(--muted); font-size: .8rem; font-weight: 500; }
 button.missing .icon { width: 1em; height: 1em; }
 button.missing:hover { border-color: var(--rose); background: var(--rose-50); color: var(--rose-600); }
-.family-table[data-filter=missing] button.missing,
+.family-table[data-filter=missing] button.missing:not([data-missing=optional]),
 .family-table[data-filter=birth] button[data-missing=birth],
 .family-table[data-filter=birthYear] button[data-missing=birthYear],
 .family-table[data-filter=phone] button[data-missing=phone],

@@ -269,6 +269,34 @@ test('a surname typed late fills the descendants who are still without one', () 
   assert.equal(get(renamed).lastName, 'שמיר', 'a surname that was typed is kept');
 });
 
+test('a changed surname moves to the family only when asked to', () => {
+  const { db, saba, savta, david, rachel, noa } = buildFamily();
+  const today = new HDate(1, months.TEVET, CURRENT);
+  const married = { status: 'married', wedding: { hDay: 1, hMonth: 'NISAN', hYear: 5760 } };
+  const daughter = addPerson(db, { firstName: 'מיכל', gender: 'female', parentIds: [savta, saba] }, CURRENT);
+  addPerson(db, { firstName: 'אבי', lastName: 'ברק', gender: 'male', spouse: { partnerId: daughter, adoptSurname: true, ...married } }, CURRENT);
+  const other = addPerson(db, { firstName: 'גיל', lastName: 'שמיר', gender: 'male', parentIds: [savta, saba] }, CURRENT);
+  syncCouples(db, today);
+  const get = (id) => db.people.find((p) => p.id === id);
+  const rename = (extra) => updatePerson(db, saba, { firstName: 'משה', lastName: 'הלוי', gender: 'male', ...extra }, CURRENT);
+
+  assert.throws(() => rename({}), (err) => err.status === 409
+    && JSON.stringify([...err.extra.surnameFollowers].sort()) === JSON.stringify(['דוד לוי', 'מיכל ברק (לוי)', 'נועה לוי', 'רחל לוי (כהן)', 'שרה לוי']));
+  assert.equal(get(saba).lastName, 'לוי', 'nothing changes before the answer');
+
+  rename({ renameFamily: false });
+  assert.equal(get(saba).lastName, 'הלוי');
+  assert.equal(get(david).lastName, 'לוי');
+
+  updatePerson(db, saba, { firstName: 'משה', lastName: 'לוי', gender: 'male', renameFamily: false }, CURRENT);
+  rename({ renameFamily: true });
+  assert.deepEqual([savta, david, rachel, noa].map((id) => get(id).lastName), ['הלוי', 'הלוי', 'הלוי', 'הלוי']);
+  assert.equal(get(rachel).maidenName, 'כהן');
+  assert.equal(get(daughter).lastName, 'ברק');
+  assert.equal(get(daughter).maidenName, 'הלוי');
+  assert.equal(get(other).lastName, 'שמיר');
+});
+
 test('a person cannot be their own ancestor', () => {
   const { db, david, noa } = buildFamily();
   assert.throws(() => updatePerson(db, david, { firstName: 'דוד', gender: 'male', parentIds: [noa] }, CURRENT), ValidationError);
