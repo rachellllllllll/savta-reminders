@@ -1881,7 +1881,7 @@ async function saveSettings() {
   try {
     await api('PUT', '/api/settings', { giftDaysBefore: Number($('set-gift-days').value), notifyHour: Number($('set-notify-hour').value) });
     $('settings-message').textContent = 'נשמר ✓';
-    await loadPrefs(); // "like the whole family" shows the new values
+    await Promise.all([loadPrefs(), loadHistory()]); // "like the whole family" shows the new values
   } catch (err) {
     $('settings-message').textContent = err.message;
   }
@@ -2128,10 +2128,12 @@ function bindEvents() {
     await api('POST', '/api/logout').catch(() => {});
     showLogin();
   });
+  // back in the app (e.g. reopened on the phone): what others changed meanwhile – but not under an open form,
+  // and in the settings only the history, so settings being typed aren't reset
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !$('app-view').hidden && ['upcoming', 'calendar'].includes(state.tab)) {
-      reloadTab();
-    }
+    if (document.visibilityState !== 'visible' || $('app-view').hidden || document.querySelector('dialog[open]')) return;
+    if (state.tab === 'settings') loadHistory().catch((err) => console.error(err));
+    else reloadTab();
   });
 }
 
