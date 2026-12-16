@@ -1534,8 +1534,11 @@ function syncAdminField() {
 
 /** A man keeps one surname; only women get a maiden-name field. */
 function syncNameFields() {
-  const female = $('person-form').querySelector('input[name=gender]:checked')?.value === 'female';
+  const gender = $('person-form').querySelector('input[name=gender]:checked')?.value;
+  const female = gender === 'female';
   $('p-maiden-row').hidden = !(state.dialog.askMaiden && female);
+  const given = { male: ' – כפי שנקרא בברית', female: ' – כפי שנקראה בקידוש' }[gender] || '';
+  $('p-full-label').textContent = `שם מלא${given} (לא חובה – אם שונה משם החיבה)`;
 }
 
 async function submitPerson(event) {
