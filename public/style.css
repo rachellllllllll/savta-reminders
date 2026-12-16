@@ -528,24 +528,56 @@ select.sort-select { display: none; }
 .table-count { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
 button.clear-filters { min-height: 40px; font-size: .85rem; }
 .empty button.clear-filters { margin-inline-start: auto; }
+/* at the far end of the second row, which keeps its place whatever is filtered */
+button.contact-btn { margin-inline-start: auto; }
+button.contact-btn .icon { width: 1em; height: 1em; }
+
+/* contacting the people shown in the table */
+.contact-list { list-style: none; margin: .6rem 0; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; }
+.contact-list li + li { border-top: 1px solid var(--border); }
+.contact-item { display: flex; align-items: center; gap: .6rem; min-height: 44px; margin: 0; padding: .2rem .8rem; font-weight: 500; font-size: 1rem; color: var(--text); cursor: pointer; }
+.contact-item input { width: 22px; height: 22px; margin: 0; flex: none; }
+.contact-name { flex: 1; }
+.contact-has { display: inline-flex; gap: .4rem; color: var(--muted); }
+.contact-has { font-size: .85rem; }
+.contact-counts { font-weight: 600; font-size: .9rem; }
+.contact-missing { margin-top: 1rem; }
+.contact-missing h3 { margin: 0; font-size: 1rem; }
+.contact-missing p { margin: .2rem 0 0; font-size: .9rem; }
+.contact-missing .contact-item { cursor: default; flex-wrap: wrap; }
+#ct-copy-box { margin-top: .6rem; width: 100%; }
+.contact-status:empty { display: none; }
+.contact-status { margin: .6rem 0 0; color: #2f7d4f; font-weight: 600; }
 .table-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+/* wide enough for the whole table: no side scrolling, so the column headers stick to the top of the window */
+@media (min-width: 1000px) {
+  .table-scroll { overflow: visible; }
+  /* "עם מלכי · ג׳ בחשוון תרע״ב" on one line, the column takes the room it needs */
+  .family-table .wedding-line { white-space: nowrap; }
+  .family-table th:first-child { border-start-start-radius: calc(var(--radius) - 1px); }
+  .family-table th:last-child { border-start-end-radius: calc(var(--radius) - 1px); }
+}
 .family-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .family-table th, .family-table td { padding: .4rem .7rem; text-align: start; vertical-align: top; border-bottom: 1px solid #f0eaec; }
-.family-table th { background: #fcfafb; white-space: nowrap; }
+.family-table th { position: sticky; top: 0; z-index: 2; background: #fcfafb; white-space: nowrap; box-shadow: inset 0 -1px 0 var(--border); }
 .family-table tbody tr:last-child td { border-bottom: none; }
-.family-table tbody tr:hover { background: #fffafb; }
+.family-table tbody tr:hover, .family-table tbody tr:hover td:first-child { background: #fffafb; }
 .family-table tr.deceased { color: var(--muted); }
 .family-table td.none { color: #c4b8bd; }
-.family-table td a { color: var(--blue); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.family-table td a:hover { text-decoration: underline; }
+.family-table td a, .contact-missing a.phone-link { color: var(--blue); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.family-table td a:hover, .contact-missing a.phone-link:hover { text-decoration: underline; }
 /* the phone calls (an action), so it looks different from the dates, which open their editing */
-.family-table a.phone-link { display: inline-flex; align-items: center; gap: .35rem; }
-.family-table a.phone-link .icon { width: 1em; height: 1em; }
+.family-table a.phone-link, .contact-missing a.phone-link { display: inline-flex; align-items: center; gap: .35rem; }
+.family-table a.phone-link .icon, .contact-missing a.phone-link .icon { width: 1em; height: 1em; }
 .family-table .avatar { width: 32px; height: 32px; font-size: .8rem; }
 .family-table .sub { color: var(--muted); font-size: .8rem; }
+.family-table .sub.soon { color: var(--rose-600); font-weight: 600; }
+/* a generation's title row (sorted by relation); not sticky like the column headers */
+.family-table tr.group-row th { position: static; padding: .9rem .7rem .3rem; background: var(--surface); box-shadow: none; color: var(--rose-600); font-size: .8rem; font-weight: 700; border-bottom: 1px solid var(--rose-100); }
+.family-table tbody tr.group-row:hover, .family-table tbody tr.group-row:hover th { background: var(--surface); }
 /* the name stays in view while the other columns scroll */
 .family-table th:first-child, .family-table td:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
-.family-table th:first-child { background: #fcfafb; }
+.family-table th:first-child { z-index: 3; background: #fcfafb; }
 button.sort-btn { min-height: 40px; padding: 0; border: none; background: none; color: var(--muted); font-size: .85rem; gap: .2rem; }
 button.sort-btn:hover { background: none; color: var(--rose-600); }
 th[aria-sort] button.sort-btn { color: var(--rose-600); }
@@ -560,12 +592,13 @@ button.cell-link { display: inline; min-height: 0; padding: .2rem 0; border: non
 button.missing { min-height: 32px; padding: 0 .6rem; gap: .2rem; border: 1.5px dashed #d9cdd2; border-radius: 999px; background: transparent; color: var(--muted); font-size: .8rem; font-weight: 500; }
 button.missing .icon { width: 1em; height: 1em; }
 button.missing:hover { border-color: var(--rose); background: var(--rose-50); color: var(--rose-600); }
-.family-table[data-filter=missing] button.missing:not([data-missing=optional]),
+.family-table[data-filter=missing] button.missing:not([data-missing=optional]):not([data-missing=email]),
 .family-table[data-filter=birth] button[data-missing=birth],
 .family-table[data-filter=birthYear] button[data-missing=birthYear],
 .family-table[data-filter=phone] button[data-missing=phone],
 .family-table[data-filter=wedding] button[data-missing=wedding],
-.family-table[data-filter=death] button[data-missing=death] { border-color: #e2b950; background: var(--amber-50); color: #6b4a00; font-weight: 600; }
+.family-table[data-filter=death] button[data-missing=death],
+.family-table[data-filter=email] button[data-missing=email] { border-color: #e2b950; background: var(--amber-50); color: #6b4a00; font-weight: 600; }
 button.missing:hover { background: #fdeec4; border-color: var(--amber); }
 
 /* calendar */
@@ -760,11 +793,15 @@ button.cal-cell:hover { border-color: #d5c3ca; background: #fffafb; }
   .family-table, .family-table tbody, .family-table tr { display: block; }
   .family-table thead { display: none; }
   .family-table tr { margin-bottom: .6rem; padding: .4rem .8rem .6rem; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
-  .family-table tbody tr:hover { background: var(--surface); }
+  .family-table tbody tr:hover, .family-table tbody tr:hover td:first-child { background: var(--surface); }
   .family-table td { display: flex; gap: .6rem; padding: .2rem 0; border: none; }
   .family-table td::before { content: attr(data-label); flex: 0 0 5.2rem; padding-top: .15rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
   .family-table td.name-cell { display: block; position: static; margin-bottom: .2rem; }
   .family-table td.name-cell::before, .family-table td.none { display: none; }
+  /* a generation's title between the cards, not a card itself */
+  .family-table tr.group-row { margin: 1rem 0 .4rem; padding: 0; background: none; border: none; border-radius: 0; box-shadow: none; }
+  .family-table tbody tr.group-row:hover, .family-table tbody tr.group-row:hover th { background: none; }
+  .family-table tr.group-row th { display: block; padding: 0 .2rem; background: none; border: none; font-size: .9rem; }
   .cal-card { padding: .7rem .4rem; }
   .cal-grid { gap: 3px; }
   .cal-head .long { display: none; }

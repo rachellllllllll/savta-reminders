@@ -73,6 +73,8 @@ const ICONS = {
   sparkles: ['M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z', 'M20 3v4', 'M22 5h-4', 'M4 17v2', 'M5 18H3'],
   history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
   undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'],
+  mail: ['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'm22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7'],
+  copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
 };
 const TYPE_ICON = { birthday: 'cake', brit: 'sparkles', tefillin: 'sparkles', anniversary: 'rings', wedding: 'rings', yahrzeit: 'flame', appointment: 'clock' };
 /** Events with a gift and a call to wish mazal tov. */
@@ -899,6 +901,8 @@ const TABLE_FILTERS = [
   ['phone', 'טלפון', (r) => r.missing.has('phone')],
   ['wedding', 'תאריך חתונה', (r) => r.missing.has('wedding')],
   ['death', 'תאריך פטירה', (r) => r.missing.has('death')],
+  // admins only (others get no emails); optional, so it is not part of "כל מה שחסר"
+  ['email', 'אימייל', (r) => r.noEmail],
 ];
 
 /** A quiet "+ add" in the cell, only while completing details; it turns amber when its "what is missing" chip is on. */
@@ -915,6 +919,10 @@ function nameCell({ p }) {
       : null);
 }
 
+/** "בעוד 5 ימים" under a date; the next two weeks in rose, so what is coming up stands out without coloring the row. */
+const SOON_DAYS = 14;
+const whenSub = (n) => (n ? el('div', { class: n.daysUntil <= SOON_DAYS ? 'sub soon' : 'sub' }, whenText(n.daysUntil)) : null);
+
 function birthCell({ p }) {
   const edit = () => openPersonDialog({ person: p, focusBirth: true });
   if (!p.birth) return missingButton('birth', 'הוספה', `הוספת תאריך לידה ל${p.displayName}`, edit);
@@ -922,7 +930,7 @@ function birthCell({ p }) {
     el('div', {},
       el('button', { type: 'button', class: 'cell-link', title: `עריכת תאריך הלידה של ${p.displayName}`, onclick: edit }, p.birthLabel),
       ' ', p.birth.hYear ? null : missingButton('birthYear', 'שנה', `הוספת שנת הלידה של ${p.displayName}`, edit)),
-    p.next ? el('div', { class: 'sub' }, whenText(p.next.daysUntil)) : null);
+    whenSub(p.next));
 }
 
 function weddingCell({ p, couples }) {
@@ -930,11 +938,11 @@ function weddingCell({ p, couples }) {
   return el('div', {}, ...couples.map(({ c, partner }) => {
     const edit = () => openCoupleDialog({ couple: c });
     const who = c.married ? `עם ${partner.firstName}` : `${p.gender === 'female' ? 'מאורסת' : 'מאורס'} ל${partner.firstName}`;
-    if (!c.wedding) return el('div', {}, `${who} `, missingButton('wedding', 'תאריך', `הוספת תאריך חתונה ל${c.name}`, edit));
+    if (!c.wedding) return el('div', { class: 'wedding-line' }, `${who} `, missingButton('wedding', 'תאריך', `הוספת תאריך חתונה ל${c.name}`, edit));
     return el('div', {},
-      `${who} · `,
-      el('button', { type: 'button', class: 'cell-link', title: `עריכת תאריך החתונה של ${c.name}`, onclick: edit }, c.weddingLabel),
-      c.next ? el('div', { class: 'sub' }, whenText(c.next.daysUntil)) : null);
+      el('div', { class: 'wedding-line' }, `${who} · `,
+        el('button', { type: 'button', class: 'cell-link', title: `עריכת תאריך החתונה של ${c.name}`, onclick: edit }, c.weddingLabel)),
+      whenSub(c.next));
   }));
 }
 
@@ -949,12 +957,12 @@ function phoneCell({ p, couples, missing }) {
     () => openPersonDialog({ person: p, focusPhone: true }));
 }
 
-/** Admins only; an email is optional (only for signing in), so it is offered but never counted as missing. */
+/** Admins only; an email is optional (only for signing in), so it has its own chip but is not counted in "כל מה שחסר". */
 function emailCell({ p, couples }) {
   // ltr, or an address without letters ("123@gmail.com") is shown reversed in the RTL page
   if (p.email) return el('span', { dir: 'ltr' }, p.email);
   if (!contactOffered(p, couples)) return null;
-  return missingButton('optional', 'הוספה', `הוספת אימייל ל${p.displayName}`, () => openPersonDialog({ person: p, focusEmail: true }));
+  return missingButton('email', 'הוספה', `הוספת אימייל ל${p.displayName}`, () => openPersonDialog({ person: p, focusEmail: true }));
 }
 
 const soonest = (days) => (days.some((d) => d != null) ? Math.min(...days.filter((d) => d != null)) : null);
@@ -998,7 +1006,10 @@ function tableRows() {
     const mine = couples.filter((c) => c.partnerIds.includes(p.id))
       .map((c) => ({ c, partner: byId.get(c.partnerIds.find((x) => x !== p.id)) }))
       .filter((x) => x.partner);
-    return { p, couples: mine, missing: missingOf(p, mine), branch: byId.get(p.branchId) };
+    return {
+      p, couples: mine, missing: missingOf(p, mine), branch: byId.get(p.branchId),
+      noEmail: Boolean(state.meta.user.admin) && !p.email && contactOffered(p, mine),
+    };
   });
 }
 
@@ -1060,9 +1071,8 @@ function tableSelect(key, aria, options, cls) {
  * Row 1 – who is shown: generation, gender / married and age, the sort for phones (no headers there) and how many.
  * Row 2 – the "complete details" switch; while it is on, toggle chips filter by what is missing.
  */
-function tableFilters(rows, base, columns, shownCount, total, filtered) {
+function tableFilters(rows, base, columns, shown, total, filtered, incomplete) {
   const t = state.table;
-  const incomplete = base.filter(TABLE_FILTERS[0][2]).length;
   const completeToggle = el('button', {
     type: 'button', class: 'filter-chip complete-toggle', 'aria-pressed': String(t.complete), 'data-focus-key': 'complete',
     title: 'מציג מה חסר אצל כל אחד, עם כפתור הוספה',
@@ -1091,13 +1101,15 @@ function tableFilters(rows, base, columns, shownCount, total, filtered) {
         ...WHO_FILTERS.map(whoChips),
         ageFilter()),
       tableSelect('sort', 'מיון', columns.map((c) => [c.key, `מיון: ${c.sortLabel}`]), 'sort-select'),
-      el('span', { class: 'table-count' }, filtered ? `${shownCount} מתוך ${total}` : `${total} אנשים`),
+      el('span', { class: 'table-count' }, filtered ? `${shown.length} מתוך ${total}` : `${total} אנשים`),
       filtered ? clearButton() : null),
     el('div', { class: 'filter-row' },
       completeToggle,
       t.complete ? el('span', { class: 'filter-row', role: 'group', 'aria-labelledby': 'missing-label' },
         el('span', { class: 'filter-label', id: 'missing-label' }, 'מה חסר:'),
-        ...(chips.length ? chips : [el('span', { class: 'all-done' }, icon('check'), 'כל הפרטים מלאים')])) : null),
+        ...(chips.length ? chips : [el('span', { class: 'all-done' }, icon('check'), 'כל הפרטים מלאים')])) : null,
+      // in the row that does not change with the filters, so it stays in place; not while completing details
+      t.complete ? null : mailButton(shown)),
   ];
 }
 
@@ -1109,11 +1121,22 @@ function familyTable(shown, columns) {
       el('button', { type: 'button', class: 'sort-btn', 'data-focus-key': `sort-${c.key}`, onclick: () => sortTable(c.key) },
         c.label, active ? icon(t.dir > 0 ? 'chevronUp' : 'chevronDown') : null));
   }));
-  const body = shown.map((r) => el('tr', { class: r.p.deceased ? 'deceased' : null },
-    ...columns.map((c) => {
-      const content = c.cell(r);
-      return el('td', { 'data-label': c.label, class: !content ? 'none' : c.key === 'name' ? 'name-cell' : null }, content || '—');
-    })));
+  const body = [];
+  // sorted by relation, each generation gets a header row ("ילדים, חתנים וכלות") – unless only one is shown
+  const grouped = t.sort === 'relation' && new Set(shown.map((r) => generationKey(r.p))).size > 1;
+  let group = null;
+  for (const r of shown) {
+    if (grouped && generationKey(r.p) !== group) {
+      group = generationKey(r.p);
+      body.push(el('tr', { class: 'group-row' },
+        el('th', { scope: 'rowgroup', colspan: String(columns.length) }, generationName(group))));
+    }
+    body.push(el('tr', { class: r.p.deceased ? 'deceased' : null },
+      ...columns.map((c) => {
+        const content = c.cell(r);
+        return el('td', { 'data-label': c.label, class: !content ? 'none' : c.key === 'name' ? 'name-cell' : null }, content || '—');
+      })));
+  }
   return el('div', { class: 'table-scroll' },
     el('table', { class: 'family-table', 'aria-label': 'כל המשפחה', 'data-filter': t.filter }, el('thead', {}, head), el('tbody', {}, ...body)));
 }
@@ -1126,12 +1149,14 @@ function renderTable(query) {
   if (t.generation !== 'all' && !rows.some((r) => generationKey(r.p) === t.generation)) t.generation = 'all';
   // the deceased matter only for the yahrzeit (its reminder and the tree), so the table leaves them out –
   // except while completing details, when their date of death is missing
-  const visible = (r) => !r.p.deceased || (t.complete && r.missing.has('death'));
+  const visible = (r, complete) => !r.p.deceased || (complete && r.missing.has('death'));
   const total = rows.filter((r) => !r.p.deceased).length;
-  const base = rows.filter((r) => visible(r)
-    && (!query || matchesQuery(r.p, query))
+  const matches = (r) => (!query || matchesQuery(r.p, query))
     && (t.generation === 'all' || generationKey(r.p) === t.generation)
-    && whoMatches(r, t) && inAgeRange(r, t));
+    && whoMatches(r, t) && inAgeRange(r, t);
+  const base = rows.filter((r) => visible(r, t.complete) && matches(r));
+  // the button counts what turning it on will show (incl. a deceased without a date of death), so it does not change on click
+  const incomplete = rows.filter((r) => visible(r, true) && matches(r) && TABLE_FILTERS[0][2](r)).length;
   const filter = TABLE_FILTERS.find(([key]) => key === t.filter);
   if (!filter) t.filter = 'all';
   const columns = TABLE_COLUMNS.filter((c) => !c.admin || state.meta.user.admin);
@@ -1141,7 +1166,7 @@ function renderTable(query) {
     || t.gender !== 'all' || t.status !== 'all' || t.ageMin !== '' || t.ageMax !== '';
   // the filters are drawn again, so the control that was used keeps the focus (and a typed age its caret)
   const focused = document.activeElement?.dataset?.focusKey;
-  $('family-filters').replaceChildren(...tableFilters(rows, base, columns, shown.length, total, filtered));
+  $('family-filters').replaceChildren(...tableFilters(rows, base, columns, shown, total, filtered, incomplete));
   $('family-table-box').replaceChildren(shown.length
     ? familyTable(shown, columns)
     : el('p', { class: 'empty' }, icon('search'), el('span', {}, 'אין אף אחד שמתאים לסינון הזה'), clearButton()));
@@ -1150,6 +1175,91 @@ function renderTable(query) {
     target.focus();
     if (target.tagName === 'INPUT') target.setSelectionRange(target.value.length, target.value.length);
   }
+}
+
+// ---------- an email to the people shown in the table ----------
+
+/** Longer mailto links are cut by some mail apps, so the addresses are copied instead. */
+const MAILTO_MAX = 1900;
+const isMe = (p) => p.id === state.meta.user.id;
+
+/** Admins only (others get no emails): "שליחת מייל ל־7" – everyone shown with an email but me. */
+function mailButton(shown) {
+  if (!state.meta.user.admin) return null;
+  const withEmail = shown.filter((r) => r.p.email);
+  if (!withEmail.length && !shown.some((r) => r.noEmail)) return null;
+  const count = withEmail.filter((r) => !isMe(r.p)).length;
+  return button(count ? `שליחת מייל ל־${count}` : 'שליחת מייל', () => openContactDialog(shown),
+    { cls: 'filter-chip people-toggle contact-btn', icon: 'mail' });
+}
+
+/**
+ * Everyone shown with an email, all checked – except myself – so one can be taken out (e.g. whoever the gift
+ * is for); below them whoever could have an email but has none, to tell by phone or to add one.
+ */
+function openContactDialog(shown) {
+  state.contact = shown.filter((r) => r.p.email).map((r) => ({ p: r.p, on: !isMe(r.p) }));
+  $('ct-list').replaceChildren(...state.contact.map((x) => el('li', {},
+    el('label', { class: 'contact-item' },
+      el('input', { type: 'checkbox', checked: x.on, onchange: (e) => { x.on = e.target.checked; $('ct-status').textContent = ''; renderContact(); } }),
+      el('span', { class: 'contact-name' }, x.p.displayName),
+      el('span', { class: 'contact-has', dir: 'ltr' }, x.p.email)))));
+  $('ct-list').hidden = !state.contact.length;
+  const noEmail = shown.filter((r) => r.noEmail && !isMe(r.p)).map((r) => r.p);
+  $('ct-missing').hidden = !noEmail.length;
+  $('ct-missing-title').textContent = `בלי אימייל (${noEmail.length}) – לא יקבלו את המייל`;
+  $('ct-missing-list').replaceChildren(...noEmail.map((p) => el('li', { class: 'contact-item' },
+    el('span', { class: 'contact-name' }, p.displayName),
+    p.phone
+      ? el('a', { class: 'phone-link', href: telHref(p.phone), title: `התקשרות ל${p.displayName}` }, icon('phone'), el('span', { dir: 'ltr' }, p.phone))
+      : el('span', { class: 'contact-has' }, 'אין טלפון'),
+    button('אימייל', () => {
+      $('contact-dialog').close();
+      openPersonDialog({ person: p, focusEmail: true });
+    }, { cls: 'missing', icon: 'plus', aria: `הוספת אימייל ל${p.displayName}` }))));
+  $('ct-copy-box').hidden = true;
+  $('ct-status').textContent = '';
+  renderContact();
+  $('contact-dialog').showModal();
+}
+
+const chosenEmails = () => state.contact.filter((x) => x.on).map((x) => x.p.email);
+
+function renderContact() {
+  const count = chosenEmails().length;
+  $('ct-summary').textContent = state.contact.length
+    ? `${count} מתוך ${state.contact.length} מסומנים`
+    : 'לאף אחד מהטבלה אין אימייל';
+  $('ct-mail').disabled = !count;
+  $('ct-copy-emails').disabled = !count;
+}
+
+async function copyContact(text, done) {
+  const box = $('ct-copy-box');
+  try {
+    await navigator.clipboard.writeText(text);
+    box.hidden = true;
+    $('ct-status').textContent = done;
+  } catch {
+    // no clipboard (e.g. an http address): the text is shown selected, to copy by hand
+    box.value = text;
+    box.hidden = false;
+    box.select();
+    $('ct-status').textContent = 'אי אפשר להעתיק אוטומטית – הטקסט מסומן למטה, להעתיק ידנית';
+  }
+}
+
+const copyEmails = (note = '') => {
+  const emails = chosenEmails();
+  return copyContact(emails.join(', '), `${note}הועתקו ${emails.length} כתובות – להדביק בשדה "עותק מוסתר" (BCC)`);
+};
+
+function openMail() {
+  // bcc: the family does not see each other's addresses
+  const href = `mailto:?bcc=${chosenEmails().map(encodeURIComponent).join(',')}`;
+  if (href.length > MAILTO_MAX) return copyEmails('הרשימה ארוכה מדי לפתיחה ישירה, אז ');
+  $('ct-status').textContent = '';
+  window.location.href = href;
 }
 
 // ---------- forms ----------
@@ -1990,6 +2100,8 @@ function bindEvents() {
       renderShare();
     },
   });
+  $('ct-mail').addEventListener('click', openMail);
+  $('ct-copy-emails').addEventListener('click', () => copyEmails());
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
   $('push-enable').addEventListener('click', enablePush);
   $('push-banner-btn').addEventListener('click', () => switchTab('settings'));

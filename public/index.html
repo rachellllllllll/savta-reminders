@@ -394,6 +394,33 @@
         </div>
       </form>
     </dialog>
+
+    <dialog id="contact-dialog">
+      <form id="contact-form" novalidate>
+        <div class="dialog-head">
+          <span class="panel-icon" data-icon="mail"></span>
+          <h2>שליחת מייל למי שבטבלה</h2>
+          <button type="button" class="icon-btn ghost" data-close aria-label="סגירה"><span class="i" data-icon="x"></span></button>
+        </div>
+        <div class="dialog-body">
+          <p class="muted">מסומנים כל מי שמופיע בטבלה ויש לו אימייל. אפשר להוריד מישהו – למשל את מי שהמתנה בשבילו. המייל נפתח עם כולם בעותק מוסתר (BCC), כך שאף אחד לא רואה את הכתובות של האחרים.</p>
+          <ul id="ct-list" class="contact-list" aria-label="למי לשלוח"></ul>
+          <div id="ct-summary" class="contact-counts"></div>
+          <section id="ct-missing" class="contact-missing" aria-labelledby="ct-missing-title" hidden>
+            <h3 id="ct-missing-title"></h3>
+            <p class="muted">אפשר לעדכן אותם בטלפון, או להוסיף להם אימייל לפעם הבאה.</p>
+            <ul id="ct-missing-list" class="contact-list"></ul>
+          </section>
+          <textarea id="ct-copy-box" readonly rows="4" dir="ltr" aria-label="להעתקה" hidden></textarea>
+          <p id="ct-status" class="contact-status" role="status"></p>
+        </div>
+        <div class="dialog-foot">
+          <button type="button" id="ct-mail" class="primary"><span class="i" data-icon="mail"></span>פתיחת מייל</button>
+          <button type="button" id="ct-copy-emails"><span class="i" data-icon="copy"></span>העתקת אימיילים</button>
+          <button type="button" data-close>סגירה</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 </body>
 </html>
