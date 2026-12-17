@@ -733,6 +733,11 @@ button.cal-cell:hover { border-color: #d5c3ca; background: #fffafb; }
 .login form { text-align: start; margin-top: 1.5rem; }
 .login #google-panel { margin-top: 1.5rem; }
 .login #google-panel .button { margin-top: 0; }
+.login #join-panel { margin-top: 1.5rem; }
+.login #join-text { font-size: 1.15rem; margin-top: 0; }
+.link-access { margin-top: .9rem; padding-top: .6rem; border-top: 1px dashed var(--border); }
+.link-access .actions { margin-top: .4rem; }
+#p-link-url { margin-top: .6rem; width: 100%; }
 
 /* phone: bottom tab bar */
 @media (max-width: 600px) {

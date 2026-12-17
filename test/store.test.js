@@ -84,6 +84,30 @@ async function checkStoreContract(store) {
   await store.deleteSession('live');
   assert.equal(await store.findSession('live'), null);
 
+  // sign-in links: a new one replaces the login's previous one, each is used once, and a login can be disconnected
+  const link = { accountId: ACCOUNT_ID, login: 'person:p1' };
+  await store.createInvite('inv1', ACCOUNT_ID, 'person:p1', Date.now() + 60_000);
+  await store.createInvite('inv2', ACCOUNT_ID, 'person:p1', Date.now() + 60_000);
+  await store.createInvite('late', ACCOUNT_ID, 'person:p2', Date.now() - 1);
+  assert.equal(await store.findInvite('inv1'), null);
+  assert.equal(await store.findInvite('late'), null);
+  assert.equal(await store.findInvite('nope', { take: true }), null);
+  assert.deepEqual(await store.findInvite('inv2'), link);
+  assert.deepEqual(await store.findInvite('inv2', { take: true }), link);
+  assert.equal(await store.findInvite('inv2', { take: true }), null);
+  assert.deepEqual(await store.loginStatus(ACCOUNT_ID, 'person:p1'), { devices: 0, inviteExpiresAt: null });
+  const expiresAt = Date.now() + 60_000;
+  await store.createInvite('inv3', ACCOUNT_ID, 'person:p1', expiresAt);
+  await store.createSession('link1', ACCOUNT_ID, Date.now() + 60_000, 'person:p1');
+  await store.createSession('link2', ACCOUNT_ID, Date.now() + 60_000, 'person:p1');
+  await store.createSession('link3', ACCOUNT_ID, Date.now() - 1, 'person:p1');
+  assert.deepEqual(await store.loginStatus(ACCOUNT_ID, 'person:p1'), { devices: 2, inviteExpiresAt: expiresAt });
+  await store.revokeLogin(ACCOUNT_ID, 'person:p1');
+  assert.deepEqual(await store.loginStatus(ACCOUNT_ID, 'person:p1'), { devices: 0, inviteExpiresAt: null });
+  assert.equal(await store.findSession('link1'), null);
+  assert.equal(await store.findInvite('inv3'), null);
+  assert.deepEqual(await store.findSession('google'), { accountId: ACCOUNT_ID, login: 'noa@gmail.com' });
+
   assert.equal(await store.countLoginAttempt('1.2.3.4'), 1);
   assert.equal(await store.countLoginAttempt('1.2.3.4'), 2);
   assert.equal(await store.countLoginAttempt('5.6.7.8'), 1);

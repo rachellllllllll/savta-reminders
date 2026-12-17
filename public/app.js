@@ -36,6 +36,7 @@ const circle = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} 
 const CAL = ['M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M16 2v4', 'M8 2v4', 'M3 10h18'];
 const ICONS = {
   bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
+  bellOff: ['M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5', 'M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7', 'M10.3 21a1.94 1.94 0 0 0 3.4 0', 'm2 2 20 20'],
   calendar: CAL,
   calendarCheck: [...CAL, 'm9 16 2 2 4-4'],
   calendarPlus: [...CAL, 'M12 14v4', 'M10 16h4'],
@@ -75,6 +76,7 @@ const ICONS = {
   undo: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'],
   mail: ['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'm22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7'],
   copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
+  link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
 };
 const TYPE_ICON = { birthday: 'cake', brit: 'sparkles', tefillin: 'sparkles', anniversary: 'rings', wedding: 'rings', yahrzeit: 'flame', appointment: 'clock' };
 /** Events with a gift and a call to wish mazal tov. */
@@ -162,6 +164,8 @@ function takeLoginError() {
 async function showLogin() {
   $('app-view').hidden = true;
   $('login-view').hidden = false;
+  $('join-panel').hidden = true;
+  $('login-form').hidden = false;
   $('google-error').textContent = state.loginError || '';
   state.loginError = null;
   const { google } = await fetch('/api/auth/options').then((res) => res.json()).catch(() => ({}));
@@ -170,10 +174,68 @@ async function showLogin() {
   if (!google) $('password').focus();
 }
 
+/** A sign-in link (/#join=<token>) is taken out of the address, so it isn't kept in the history. */
+function takeJoinToken() {
+  const match = /^#join=([\w-]{20,100})$/.exec(location.hash);
+  if (!match) return null;
+  history.replaceState(null, '', '/');
+  return match[1];
+}
+
+/** Whose link it is, and a button to sign in – only the click uses the link up (not a link preview). */
+async function showJoin(token) {
+  $('app-view').hidden = true;
+  $('login-view').hidden = false;
+  $('google-panel').hidden = true;
+  $('login-form').hidden = true;
+  $('join-panel').hidden = false;
+  $('join-btn').hidden = true;
+  $('join-text').textContent = 'בודקים את הקישור…';
+  try {
+    const { name } = await api('POST', '/api/join', { token });
+    state.joinToken = token;
+    $('join-text').textContent = `שלום ${name}! להיכנס לאתר של המשפחה?`;
+    $('join-btn').hidden = false;
+    $('join-btn').focus();
+  } catch (err) {
+    await joinFailed(err);
+  }
+}
+
+async function join() {
+  $('join-btn').disabled = true;
+  try {
+    await api('POST', '/api/join', { token: state.joinToken, accept: true });
+    state.joinToken = null;
+    state.meta = await api('GET', '/api/meta');
+    await showApp();
+  } catch (err) {
+    await joinFailed(err);
+  } finally {
+    $('join-btn').disabled = false;
+  }
+}
+
+/** A used (or old) link: someone already signed in on this device just goes on; otherwise the sign-in screen says why. */
+async function joinFailed(err) {
+  state.joinToken = null;
+  try {
+    state.meta = await api('GET', '/api/meta');
+    await showApp();
+  } catch {
+    state.loginError = err.message;
+    showLogin();
+  }
+}
+
 /** Who is signed in: only admins change the family settings and download the backup; with Google – personal settings. */
 function showUser() {
-  const { admin, name } = state.meta.user;
-  $('account-label').textContent = name ? `מחובר/ת בתור ${name}${admin ? ' (מנהל/ת)' : ''}` : 'מחובר/ת עם סיסמת המנהלים';
+  const { admin, name, link } = state.meta.user;
+  const how = link ? ' (עם קישור אישי)' : admin ? ' (מנהל/ת)' : '';
+  $('account-label').textContent = name ? `מחובר/ת בתור ${name}${how}` : 'מחובר/ת עם סיסמת המנהלים';
+  $('account-hint').textContent = link
+    ? 'התנתקות מכבה גם את ההתראות במכשיר הזה. כדי להיכנס שוב אחרי התנתקות צריך לבקש קישור חדש ממנהל.'
+    : 'התנתקות מכבה גם את ההתראות במכשיר הזה.';
   $('backup-panel').hidden = !admin;
   $('history-panel').hidden = !admin;
   $('settings-panel').hidden = !admin;
@@ -1578,6 +1640,7 @@ function openPersonDialog({ person = null, spouseOf = null, parentIds = [], isMe
   $('p-email').value = person?.email || '';
   $('p-admin').checked = Boolean(person?.isAdmin);
   syncAdminField();
+  loadLinkAccess(person);
   if (bornOn) state.forms.birth.fromGregorian(bornOn);
   else state.forms.birth.set(person?.birth);
   // a new child's parents are the couple we came from
@@ -1640,6 +1703,95 @@ function syncDeathField() {
 function syncAdminField() {
   $('p-admin').disabled = !$('p-email').value.trim();
   if ($('p-admin').disabled) $('p-admin').checked = false;
+}
+
+// ---------- a personal sign-in link (e.g. for a grandchild without an e-mail) ----------
+
+const linkDate = (ms) => new Date(ms).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' });
+const linkUrl = () => `/api/people/${encodeURIComponent(state.link.person.id)}/link`;
+
+/** For wa.me: the digits with the country code (an Israeli 05x number gets 972); '' = WhatsApp asks to whom. */
+function whatsappNumber(phone = '') {
+  const digits = phone.replace(/\D/g, '');
+  if (phone.trim().startsWith('+')) return digits;
+  return /^0\d{8,9}$/.test(digits) ? `972${digits.slice(1)}` : '';
+}
+
+/** Shown to admins, for someone already saved and alive: whether they sign in with a link, and making / cancelling one. */
+function loadLinkAccess(person) {
+  state.link = person && !person.deceased && state.meta.user.admin ? { person, status: null } : null;
+  $('p-link-row').hidden = !state.link;
+  $('p-link-box').hidden = true;
+  $('p-link-message').textContent = '';
+  if (!state.link) return;
+  renderLinkAccess();
+  const asked = state.link;
+  api('GET', linkUrl()).then((status) => {
+    if (state.link !== asked) return;
+    asked.status = status;
+    renderLinkAccess();
+  }).catch((err) => { $('p-link-message').textContent = err.message; });
+}
+
+function renderLinkAccess() {
+  const { person, status } = state.link;
+  const parts = [];
+  const connected = { female: 'מחוברת', male: 'מחובר' }[person.gender] || 'מחובר/ת';
+  if (status?.devices) parts.push(status.devices === 1 ? `${connected} עם קישור במכשיר אחד` : `${connected} עם קישור ב־${status.devices} מכשירים`);
+  if (status?.inviteExpiresAt) parts.push(`יש קישור שעוד לא נוצל, עד ${linkDate(status.inviteExpiresAt)}`);
+  $('p-link-status').textContent = parts.length
+    ? `קישור כניסה: ${parts.join(' · ')}`
+    : `בלי מייל? אפשר לשלוח ל${person.firstName} קישור כניסה אישי, למשל בוואטסאפ.`;
+  const active = Boolean(status?.devices || status?.inviteExpiresAt);
+  $('p-link-create-label').textContent = active ? 'קישור כניסה חדש' : 'יצירת קישור כניסה';
+  $('p-link-revoke').hidden = !active;
+}
+
+async function createLink() {
+  const { person } = state.link;
+  const replaced = Boolean(state.link.status?.inviteExpiresAt);
+  $('p-link-message').textContent = '';
+  try {
+    const { token, expiresAt } = await api('POST', linkUrl());
+    const url = `${location.origin}/#join=${token}`;
+    const until = linkDate(expiresAt);
+    const text = `היי ${person.firstName}, זה קישור הכניסה שלך לאתר ימי ההולדת של המשפחה (עובד פעם אחת, עד ${until}):\n${url}`;
+    const toWhom = { female: 'לה', male: 'לו' }[person.gender] || `ל${person.firstName}`;
+    $('p-link-url').value = url;
+    $('p-link-whatsapp').href = `https://wa.me/${whatsappNumber(person.phone)}?text=${encodeURIComponent(text)}`;
+    $('p-link-note').textContent = `מי שפותח את הקישור ומאשר – נכנס בתור ${person.firstName}, אז לשלוח רק ${toWhom}. `
+      + `הוא עובד פעם אחת, עד ${until}${replaced ? ' (הקישור הקודם בוטל)' : ''}.`;
+    $('p-link-box').hidden = false;
+    state.link.status = { devices: state.link.status?.devices || 0, inviteExpiresAt: expiresAt };
+    renderLinkAccess();
+  } catch (err) {
+    $('p-link-message').textContent = err.message;
+  }
+}
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText($('p-link-url').value);
+    $('p-link-message').textContent = 'הקישור הועתק';
+  } catch {
+    // no clipboard (e.g. an http address): selected, to copy by hand
+    $('p-link-url').select();
+    $('p-link-message').textContent = 'אי אפשר להעתיק אוטומטית – הקישור מסומן, להעתיק ידנית';
+  }
+}
+
+async function revokeLink() {
+  const { person } = state.link;
+  const question = `לנתק את ${person.firstName} מכל המכשירים שנכנסו עם קישור?\nגם קישור שעוד לא נוצל יבוטל, וההתראות למכשירים האלה ייפסקו.`;
+  if (!confirm(question)) return;
+  try {
+    state.link.status = await api('DELETE', linkUrl());
+    $('p-link-box').hidden = true;
+    renderLinkAccess();
+    $('p-link-message').textContent = `${person.firstName} ${{ female: 'נותקה', male: 'נותק' }[person.gender] || 'נותק/ה'}`;
+  } catch (err) {
+    $('p-link-message').textContent = err.message;
+  }
 }
 
 /** A man keeps one surname; only women get a maiden-name field. */
@@ -1818,6 +1970,7 @@ async function updatePushStatus() {
   $('desktop-hint').hidden = !pushSupported() || isIos() || /Android|Mobi/.test(navigator.userAgent);
   $('push-enable').hidden = true;
   $('push-test').hidden = true;
+  $('push-off').hidden = true;
   if (!pushSupported()) {
     $('push-status').textContent = needsHomeScreen
       ? 'באייפון ההתראות עובדות רק אחרי הוספת האתר למסך הבית (הסבר למטה).'
@@ -1830,6 +1983,7 @@ async function updatePushStatus() {
   } else if (sub) {
     $('push-status').textContent = 'ההתראות פעילות במכשיר הזה ✓';
     $('push-test').hidden = false;
+    $('push-off').hidden = false;
   } else {
     $('push-status').textContent = 'ההתראות עדיין לא הופעלו במכשיר הזה.';
     $('push-enable').hidden = false;
@@ -1851,6 +2005,31 @@ async function enablePush() {
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
     await api('POST', '/api/push/subscribe', { subscription: sub.toJSON() });
     $('push-message').textContent = 'מעולה! מעכשיו התזכורות יקפצו במכשיר הזה.';
+  } catch (err) {
+    $('push-message').textContent = err.message;
+  }
+  await updatePushStatus();
+}
+
+/**
+ * Turns the notifications off on this device: first in the browser, then on the server. Should the server miss it,
+ * the push service answers 410 for that device and the server forgets it on the next reminder.
+ */
+async function unsubscribeDevice() {
+  const sub = await currentSubscription().catch(() => null);
+  if (!sub) return;
+  const { endpoint } = sub;
+  await sub.unsubscribe();
+  await api('POST', '/api/push/unsubscribe', { endpoint }).catch((err) => console.warn('Unsubscribe failed', err));
+}
+
+async function turnOffPush() {
+  $('push-message').textContent = '';
+  try {
+    await unsubscribeDevice();
+    // turned off on purpose: no banner asking to turn them on
+    localStorage.setItem(PUSH_BANNER_OFF, '1');
+    $('push-message').textContent = 'ההתראות כובו במכשיר הזה. במכשירים אחרים שלך הן ממשיכות. אפשר להפעיל מחדש בכל רגע.';
   } catch (err) {
     $('push-message').textContent = err.message;
   }
@@ -2080,6 +2259,10 @@ function bindEvents() {
   addEventListener('resize', () => closeDayMenu());
   $('p-deceased').addEventListener('change', syncDeathField);
   $('p-email').addEventListener('input', syncAdminField);
+  $('p-link-create').addEventListener('click', createLink);
+  $('p-link-copy').addEventListener('click', copyLink);
+  $('p-link-revoke').addEventListener('click', revokeLink);
+  $('join-btn').addEventListener('click', join);
   $('p-delete').addEventListener('click', deletePersonFromDialog);
   $('p-pick-existing').addEventListener('click', pickExistingSpouse);
   $('p-parent-names-btn').addEventListener('click', showParentNames);
@@ -2120,11 +2303,15 @@ function bindEvents() {
     },
   });
   $('push-test').addEventListener('click', testPush);
+  $('push-off').addEventListener('click', turnOffPush);
   $('history-more').addEventListener('click', () => {
     state.historyShown += HISTORY_PAGE;
     renderHistory();
   });
   $('logout-btn').addEventListener('click', async () => {
+    if (state.meta.user.link && !confirm('אחרי התנתקות, כדי להיכנס שוב צריך לבקש קישור חדש ממנהל. להתנתק?')) return;
+    // whoever signs in next on this device shouldn't get the reminders (and private appointments) of this account
+    await unsubscribeDevice().catch((err) => console.warn(err));
     await api('POST', '/api/logout').catch(() => {});
     showLogin();
   });
@@ -2142,6 +2329,8 @@ async function start() {
   document.querySelectorAll('[data-icon]').forEach((slot) => slot.append(icon(slot.dataset.icon)));
   bindEvents();
   takeLoginError();
+  const joinToken = takeJoinToken();
+  if (joinToken) return showJoin(joinToken);
   try {
     state.meta = await api('GET', '/api/meta');
   } catch {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import webpush from 'web-push';
@@ -84,4 +85,32 @@ test('reminders: someone can turn off the gift or the call reminders', async (t)
   await runReminders(at(10));
   // savta's birthday today: a call; david's tomorrow: a gift
   assert.deepEqual(sent.sort(), ['david: היום: יום הולדת 37 לשרה לוי!', 'dina: מחר: יום הולדת 37 לדוד לוי']);
+});
+
+test('push: a device can turn its notifications off', async (t) => {
+  const device = (name) => ({ endpoint: `https://fcm.googleapis.com/${name}`, keys: { p256dh: 'x', auth: 'y' }, personId: null });
+  const db = { meId: null, people: [], couples: [], appointments: [], checks: {}, settings: { giftDaysBefore: 7, notifyHour: 9 }, prefs: {}, subscriptions: [device('phone'), device('tablet')] };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'savta-reminders-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'db.json');
+  fs.writeFileSync(file, JSON.stringify(db));
+  const store = openFileStore(file, { keepBackups: 0 });
+  const { handle } = createApp({ store, password: 'test-pass-123', vapid: webpush.generateVAPIDKeys(), publicDir: null });
+  const server = http.createServer(handle);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url, body, cookie) => fetch(base + url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body),
+  });
+
+  assert.equal((await post('/api/push/unsubscribe', { endpoint: device('phone').endpoint })).status, 401);
+  const login = await post('/api/login', { password: 'test-pass-123' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/api/push/unsubscribe', {}, cookie)).status, 400);
+  assert.equal((await post('/api/push/unsubscribe', { endpoint: device('phone').endpoint }, cookie)).status, 200);
+  // turning off again (or an unknown device) is fine
+  assert.equal((await post('/api/push/unsubscribe', { endpoint: device('phone').endpoint }, cookie)).status, 200);
+  const { data } = await store.loadAccount();
+  assert.deepEqual(data.subscriptions.map((s) => s.endpoint), [device('tablet').endpoint]);
 });
